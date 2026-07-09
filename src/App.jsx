@@ -4237,21 +4237,49 @@ function RelModal({ html, onClose }) {
 // ──────────────────────────────────────────────
 // MÓDULO ESCALAS (Ordinária + Extras)
 // ──────────────────────────────────────────────
-const LEG_HORAS = {
+
+// Constantes fora de qualquer componente
+const ESC_LEG_HORAS = {
   "A1":{d:8,n:0},"A11":{d:0,n:8},"A12":{d:0,n:12},"A13":{d:0,n:10},"A4":{d:4,n:0},
   "B1":{d:8,n:0},"B2":{d:8,n:0},
-  "C1":{d:8,n:0},"C11":{d:0,n:8},"C3":{d:0,n:0},"C4":{d:4,n:0},"C8":{d:8,n:0},"C9":{d:0,n:8},"C14":{d:0,n:14},
+  "C1":{d:8,n:0},"C11":{d:0,n:8},"C3":{d:0,n:0},"C4":{d:4,n:0},
+  "C8":{d:8,n:0},"C9":{d:0,n:8},"C14":{d:0,n:14},
   "F5":{d:5,n:5},"F":{d:0,n:0},
 };
-const LEG_CORES = {
+const ESC_LEG_CORES = {
   "A1":"#dbeafe","A11":"#ede9fe","A12":"#f3e8ff","A13":"#faf5ff","A4":"#e0f2fe",
   "B1":"#d1fae5","B2":"#a7f3d0",
-  "C1":"#fef3c7","C11":"#fde68a","C3":"#f3f4f6","C4":"#e0f2fe","C8":"#fed7aa","C9":"#fdba74","C14":"#c4b5fd",
+  "C1":"#fef3c7","C11":"#fde68a","C3":"#f3f4f6","C4":"#e0f2fe",
+  "C8":"#fed7aa","C9":"#fdba74","C14":"#c4b5fd",
   "F5":"#dcfce7","F":"#f3f4f6",
 };
-const LEGENDAS_LISTA = ["A1","A11","A4","A12","A13","B1","B2","C1","C11","C4","C8","C9","C14","F5","F"];
-const DS_NM = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
-const MESES_NM = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const ESC_LEGENDAS = ["A1","A11","A4","A12","A13","B1","B2","C1","C11","C4","C8","C9","C14","F5","F"];
+const ESC_DS = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
+const ESC_MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const ESC_TDC = {padding:"0 1px",border:"1px solid #e5e7eb",minWidth:26,maxWidth:26,height:22,verticalAlign:"middle",textAlign:"center"};
+const ESC_THC = {padding:"2px 1px",border:"1px solid #e5e7eb",minWidth:26,maxWidth:26,height:18,textAlign:"center",fontSize:9,background:"#f9fafb",fontWeight:600};
+
+// CellPicker é um componente puro fora de ModEscalas
+function EscCellPicker({ secId, pid, dia, leg, afTipo, primDia, onEdit }) {
+  const wd = ESC_DS[(primDia + dia - 1) % 7];
+  const isWkd = wd === "Sáb" || wd === "Dom";
+  if (afTipo) {
+    return (
+      <td style={{...ESC_TDC, background:"#fee2e2", cursor:"default"}}>
+        <span style={{fontSize:7,color:"#991b1b",fontWeight:700}}>{afTipo}</span>
+      </td>
+    );
+  }
+  const bg = leg ? (ESC_LEG_CORES[leg]||"#f0fdf4") : (isWkd ? "#f1f0ef" : "#fff");
+  return (
+    <td style={{...ESC_TDC, background:bg, cursor:"pointer"}}
+      onClick={()=>onEdit({secId,pid,dia,leg})}>
+      <span style={{fontSize:9,fontWeight:leg?700:400,color:leg?"#1e3a5f":"#d1d5db"}}>
+        {leg||"·"}
+      </span>
+    </td>
+  );
+}
 
 function ModEscalas({ officers, afastamentos, loggedUser }) {
   const hj = new Date();
@@ -4264,8 +4292,7 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
   const [modalSec, setModalSec] = React.useState(false);
   const [formSec, setFormSec] = React.useState({nome:"",cor:"#1e3a5f"});
   const [modalMbr, setModalMbr] = React.useState(null);
-  const [busca, setBusca] = React.useState("");
-  const [modalEdit, setModalEdit] = React.useState(null);
+  const [buscaMbr, setBuscaMbr] = React.useState("");
   const [confirmDel, setConfirmDel] = React.useState(null);
   const [modalNovaExtra, setModalNovaExtra] = React.useState(false);
   const [formExtra, setFormExtra] = React.useState({nome:"",sigla:"",tipo:"HE"});
@@ -4281,16 +4308,19 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
 
   const escAtual = React.useMemo(()=>escalas.find(e=>e.mes===mes&&e.ano===ano)||null,[escalas,mes,ano]);
   const extrasAtual = React.useMemo(()=>extrasEsc.filter(e=>e.mes===mes&&e.ano===ano),[extrasEsc,mes,ano]);
-  const todayStr = hj.toISOString().slice(0,10);
 
-  const getO = id=>officers.find(o=>o.id===Number(id));
+  const getO = React.useCallback(id=>officers.find(o=>o.id===Number(id)),[officers]);
 
-  function getAfast(pid,dia){
+  function getAfTipo(pid,dia) {
     const ds=`${ano}-${String(mes).padStart(2,"0")}-${String(dia).padStart(2,"0")}`;
-    return afastamentos.find(a=>
+    const af=afastamentos.find(a=>
       Number(a.policialId)===Number(pid)&&!a.concluido&&
       (a.dataInicio||"0000")<=ds&&(a.dataFim||a.novaInspDia||"9999")>=ds
-    )||null;
+    );
+    if(!af) return null;
+    const map={"Junta Médica":"JMS","Atestado":"AT","Licença Maternidade":"LM",
+               "Licença Paternidade":"LP","Licença Prêmio":"LP","Núpcias":"NÚP","Luto":"LUT"};
+    return map[af.tipo]||"AF";
   }
 
   function getOrCreate(){
@@ -4335,36 +4365,34 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
       })}
     )});
   }
-  function calcH(celulas={},pid){
+  function calcH(celulas,pid){
     let d=0,n=0;
     dias.forEach(dia=>{
-      if(getAfast(pid,dia))return;
+      if(getAfTipo(pid,dia))return;
       const leg=(celulas||{})[dia];
-      if(leg&&LEG_HORAS[leg]){d+=LEG_HORAS[leg].d;n+=LEG_HORAS[leg].n;}
+      if(leg&&ESC_LEG_HORAS[leg]){d+=ESC_LEG_HORAS[leg].d;n+=ESC_LEG_HORAS[leg].n;}
     });
     return{d,n,soma:d+n};
   }
 
-  // Extra scale functions
+  // Extras
   function addExtra(){
     if(!formExtra.nome.trim()||!formExtra.sigla.trim()){alert("Nome e sigla obrigatórios.");return;}
-    const nova={id:Date.now(),mes,ano,...formExtra,dias:[]};
-    setExtrasEsc(prev=>[...prev,nova]);
-    setModalNovaExtra(false);setFormExtra({nome:"",sigla:"",tipo:"HE"});
+    setExtrasEsc(prev=>[...prev,{id:Date.now(),mes,ano,...formExtra,dias:[]}]);
+    setModalNovaExtra(false); setFormExtra({nome:"",sigla:"",tipo:"HE"});
   }
-  function delExtra(id){setExtrasEsc(prev=>prev.filter(e=>e.id!==id));setExtraVer(null);}
+  function delExtra(id){setExtrasEsc(prev=>prev.filter(e=>e.id!==id));if(extraVer===id)setExtraVer(null);}
   function addDiaExtra(extraId){
     if(!formDia.dia){alert("Dia obrigatório.");return;}
     const hi=formDia.hi||"00:00",hf=formDia.hf||"00:00";
-    const diffH=(h1,h2)=>{const[ah,am]=h1.split(":").map(Number),[bh,bm]=h2.split(":").map(Number);let d=(bh*60+bm)-(ah*60+am);if(d<0)d+=24*60;return d/60;};
-    const horas=diffH(hi,hf);
+    const diff=(h1,h2)=>{const[a,b]=h1.split(":").map(Number),[c,d]=h2.split(":").map(Number);let x=(c*60+d)-(a*60+b);if(x<0)x+=1440;return x/60;};
+    const horas=diff(hi,hf);
     setExtrasEsc(prev=>prev.map(e=>{
       if(e.id!==extraId)return e;
-      const jaExiste=(e.dias||[]).some(d=>d.dia===Number(formDia.dia));
-      if(jaExiste){alert("Dia já existe nessa extra.");return e;}
-      return {...e,dias:[...(e.dias||[]),{dia:Number(formDia.dia),hi,hf,horas,membros:[]}]};
+      if((e.dias||[]).some(d=>d.dia===Number(formDia.dia))){alert("Dia já existe.");return e;}
+      return{...e,dias:[...(e.dias||[]),{dia:Number(formDia.dia),hi,hf,horas,membros:[]}]};
     }));
-    setModalDia(null);setFormDia({dia:"",hi:"18:00",hf:"06:00"});
+    setModalDia(null); setFormDia({dia:"",hi:"18:00",hf:"06:00"});
   }
   function delDiaExtra(extraId,dia){
     setExtrasEsc(prev=>prev.map(e=>e.id!==extraId?e:{...e,dias:(e.dias||[]).filter(d=>d.dia!==dia)}));
@@ -4372,10 +4400,10 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
   function addMbrExtra(extraId,diaNum,pid){
     setExtrasEsc(prev=>prev.map(e=>{
       if(e.id!==extraId)return e;
-      return {...e,dias:(e.dias||[]).map(d=>{
+      return{...e,dias:(e.dias||[]).map(d=>{
         if(d.dia!==diaNum)return d;
         if((d.membros||[]).some(m=>m.policialId===Number(pid)))return d;
-        return {...d,membros:[...(d.membros||[]),{policialId:Number(pid)}]};
+        return{...d,membros:[...(d.membros||[]),{policialId:Number(pid)}]};
       })};
     }));
   }
@@ -4384,56 +4412,26 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
       d.dia!==dia?d:{...d,membros:(d.membros||[]).filter(m=>m.policialId!==Number(pid))}
     )}));
   }
-  function calcHExtra(pid){
-    let he=0,vd=0;
-    extrasAtual.forEach(extra=>{
-      (extra.dias||[]).forEach(d=>{
-        if((d.membros||[]).some(m=>m.policialId===Number(pid))){
-          if(extra.tipo==="HE")he+=d.horas||0; else vd+=d.horas||0;
-        }
-      });
-    });
-    return{he,vd,total:he+vd};
-  }
-
-  // tabelinha de legenda (clicável p/ escolha)
-  function CellPicker({secId,pid,dia,leg,fromAfast}){
-    const bgCol=leg?(LEG_CORES[leg]||"#f0fdf4"):"#fff";
-    const isWkd=["Sáb","Dom"].includes(DS_NM[(primDia+dia-1)%7]);
-    const af=fromAfast;
-    if(af){
-      const tipo=af.tipo==="Junta Médica"?"JMS":af.tipo==="Atestado"?"AT":af.tipo==="Licença Maternidade"?"LM":af.tipo==="Licença Paternidade"?"LP":af.tipo==="Licença Prêmio"?"LP2":af.tipo==="Férias"?"FÉR":af.tipo==="Luto"?"LUT":af.tipo==="Núpcias"?"NÚP":"AF";
-      return <td style={{...tdS,background:"#fee2e2",cursor:"default",textAlign:"center"}}>
-        <span style={{fontSize:8,color:"#991b1b",fontWeight:700}}>{tipo}</span>
-      </td>;
-    }
-    return <td style={{...tdS,background:isWkd&&!leg?"#f1f0ef":bgCol,cursor:"pointer",textAlign:"center",position:"relative"}}
-      onClick={()=>setEditCell({secId,pid:Number(pid),dia,leg})}>
-      <span style={{fontSize:9,fontWeight:leg?700:400,color:leg?"#1e3a5f":"#d1d5db"}}>{leg||"·"}</span>
-    </td>;
-  }
-
-  const tdS={padding:"0 1px",border:"1px solid #e5e7eb",minWidth:26,maxWidth:26,height:22,verticalAlign:"middle"};
-  const thS={padding:"2px 1px",border:"1px solid #e5e7eb",minWidth:26,maxWidth:26,height:18,textAlign:"center",fontSize:9,background:"#f9fafb",fontWeight:600};
 
   // ── RENDER ──────────────────────────────────────────────────────────
   return (
     <div>
-      {/* Confirm delete */}
       {confirmDel && <Confirm msg={confirmDel.msg} onYes={()=>{confirmDel.action();setConfirmDel(null);}} onNo={()=>setConfirmDel(null)}/>}
 
       {/* Cell picker modal */}
       {editCell && (
         <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:3000,display:"flex",alignItems:"center",justifyContent:"center"}}
           onClick={e=>{if(e.target===e.currentTarget)setEditCell(null);}}>
-          <div style={{background:"#fff",borderRadius:12,padding:16,maxWidth:320,width:"100%",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
-            <div style={{fontWeight:600,marginBottom:12,fontSize:13}}>
-              Dia {editCell.dia}/{mes}/{ano} — {getO(editCell.pid)?.nome?.split(" ").slice(-2).join(" ")||"?"}
+          <div style={{background:"#fff",borderRadius:12,padding:16,maxWidth:300,width:"100%",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
+            <div style={{fontWeight:600,marginBottom:10,fontSize:13}}>
+              Dia {editCell.dia}/{mes} — {getO(editCell.pid)?.nome?.split(" ").slice(-2).join(" ")||"?"}
             </div>
             <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:4,marginBottom:12}}>
-              {LEGENDAS_LISTA.map(l=>(
-                <button key={l} onClick={()=>{setCel(editCell.secId,editCell.pid,editCell.dia,l==="CL"?null:l);setEditCell(null);}}
-                  style={{padding:"6px 0",border:`2px solid ${editCell.leg===l?"#1e3a5f":"#e5e7eb"}`,borderRadius:6,background:editCell.leg===l?"#1e3a5f":LEG_CORES[l]||"#f9fafb",color:editCell.leg===l?"#fff":"#1e3a5f",fontWeight:700,fontSize:11,cursor:"pointer"}}>
+              {ESC_LEGENDAS.map(l=>(
+                <button key={l} onClick={()=>{setCel(editCell.secId,editCell.pid,editCell.dia,l);setEditCell(null);}}
+                  style={{padding:"6px 0",border:`2px solid ${editCell.leg===l?"#1e3a5f":"#e5e7eb"}`,borderRadius:6,
+                    background:editCell.leg===l?"#1e3a5f":ESC_LEG_CORES[l]||"#f9fafb",
+                    color:editCell.leg===l?"#fff":"#1e3a5f",fontWeight:700,fontSize:11,cursor:"pointer"}}>
                   {l}
                 </button>
               ))}
@@ -4455,13 +4453,15 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
       {/* Add section modal */}
       {modalSec && (
         <Modal title="Nova seção / grupo" onClose={()=>setModalSec(false)}>
-          <Input label="Nome (ex: 1º PELOTÃO — CENTRO)" value={formSec.nome} onChange={e=>setFormSec(f=>({...f,nome:e.target.value}))} />
+          <Input label="Nome (ex: 1º PELOTÃO — CENTRO)" value={formSec.nome} onChange={e=>setFormSec(f=>({...f,nome:e.target.value}))}/>
           <div style={{marginBottom:12}}>
-            <label style={{fontSize:12,color:"#374151",fontWeight:500,display:"block",marginBottom:4}}>Cor do cabeçalho</label>
+            <label style={{fontSize:12,color:"#374151",fontWeight:500,display:"block",marginBottom:6}}>Cor do cabeçalho</label>
             <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-              {["#1e3a5f","#1f4e78","#065f46","#7c3aed","#9d174d","#92400e","#374151"].map(c=>(
+              {["#1e3a5f","#1f4e78","#065f46","#7c3aed","#9d174d","#92400e","#374151","#b91c1c"].map(c=>(
                 <button key={c} onClick={()=>setFormSec(f=>({...f,cor:c}))}
-                  style={{width:28,height:28,background:c,border:formSec.cor===c?"3px solid #fff":"3px solid transparent",outline:formSec.cor===c?"2px solid "+c:"none",borderRadius:6,cursor:"pointer"}}/>
+                  style={{width:28,height:28,background:c,borderRadius:6,cursor:"pointer",
+                    border:formSec.cor===c?"3px solid #fff":"3px solid transparent",
+                    outline:formSec.cor===c?"2px solid #1e3a5f":"none"}}/>
               ))}
             </div>
           </div>
@@ -4473,29 +4473,94 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
       )}
 
       {/* Add member modal */}
-      {modalMbr && (
-        <Modal title="Adicionar policial à seção" onClose={()=>{setModalMbr(null);setBusca("");}}>
-          <Input label="Buscar" value={busca} onChange={e=>setBusca(e.target.value)} placeholder="Nome ou matrícula"/>
+      {modalMbr!==null && (
+        <Modal title="Adicionar policial à seção" onClose={()=>{setModalMbr(null);setBuscaMbr("");}}>
+          <Input label="Buscar" value={buscaMbr} onChange={e=>setBuscaMbr(e.target.value)} placeholder="Nome ou matrícula"/>
           <div style={{maxHeight:"40vh",overflowY:"auto",display:"flex",flexDirection:"column",gap:4,marginBottom:12}}>
             {officers.filter(o=>{
-              const q=busca.toLowerCase();
-              if(!q)return true;
-              return o.nome.toLowerCase().includes(q)||o.matricula.includes(q);
-            }).filter(o=>o.situacao!=="Transferido").slice(0,30).map(o=>{
-              const jaEsta=escAtual?.secoes?.find(s=>s.id===modalMbr)?.membros?.some(m=>m.policialId===o.id);
-              return <button key={o.id} disabled={jaEsta}
-                onClick={()=>{
+              const q=buscaMbr.toLowerCase();
+              return (o.situacao||"Ativo")!=="Transferido"&&(!q||o.nome.toLowerCase().includes(q)||String(o.matricula).includes(q));
+            }).slice(0,30).map(o=>{
+              const secMembros=escAtual?.secoes?.find(s=>s.id===modalMbr)?.membros||[];
+              const jaEsta=secMembros.some(m=>m.policialId===o.id);
+              return (
+                <button key={o.id} disabled={jaEsta} onClick={()=>{
                   const fn=prompt(`Função de ${o.nome.split(" ").slice(-2).join(" ")} nessa seção:`,"PATRULHEIRO")||"PATRULHEIRO";
                   addMbr(modalMbr,o.id,fn);
                 }}
-                style={{textAlign:"left",padding:"8px 12px",border:"1px solid #e5e7eb",borderRadius:8,background:jaEsta?"#f3f4f6":"#fff",cursor:jaEsta?"not-allowed":"pointer",opacity:jaEsta?0.5:1}}>
-                <span style={{fontSize:12,fontWeight:600}}>{o.grau} {o.nome}</span>
-                <span style={{fontSize:10,color:"#6b7280",marginLeft:8}}>{o.matricula}</span>
-                {jaEsta&&<span style={{fontSize:10,color:"#059669",marginLeft:8}}>✓ já adicionado</span>}
-              </button>;
+                style={{textAlign:"left",padding:"8px 12px",border:"1px solid #e5e7eb",borderRadius:8,
+                  background:jaEsta?"#f3f4f6":"#fff",cursor:jaEsta?"not-allowed":"pointer",opacity:jaEsta?0.5:1}}>
+                  <span style={{fontSize:12,fontWeight:600}}>{o.grau} {o.nome}</span>
+                  <span style={{fontSize:10,color:"#6b7280",marginLeft:8}}>{o.matricula}</span>
+                  {jaEsta&&<span style={{fontSize:10,color:"#059669",marginLeft:8}}>✓ já adicionado</span>}
+                </button>
+              );
             })}
           </div>
-          <Btn variant="secondary" onClick={()=>{setModalMbr(null);setBusca("");}}>Fechar</Btn>
+          <Btn variant="secondary" onClick={()=>{setModalMbr(null);setBuscaMbr("");}}>Fechar</Btn>
+        </Modal>
+      )}
+
+      {/* Nova extra modal */}
+      {modalNovaExtra && (
+        <Modal title="Nova escala extra" onClose={()=>setModalNovaExtra(false)}>
+          <Input label="Nome" value={formExtra.nome} onChange={e=>setFormExtra(f=>({...f,nome:e.target.value}))} placeholder="Ex: OPERAÇÃO CARNAVAL"/>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+            <Input label="Sigla (até 3)" value={formExtra.sigla} onChange={e=>setFormExtra(f=>({...f,sigla:e.target.value.toUpperCase().slice(0,3)}))} placeholder="EXT"/>
+            <div>
+              <label style={{fontSize:12,color:"#374151",fontWeight:500,display:"block",marginBottom:4}}>Tipo</label>
+              <select value={formExtra.tipo} onChange={e=>setFormExtra(f=>({...f,tipo:e.target.value}))}
+                style={{width:"100%",padding:"8px 10px",border:"1px solid #d1d5db",borderRadius:7,fontSize:13}}>
+                <option value="HE">HE (Hora Extra)</option>
+                <option value="VD">VD (Voluntário de Dia)</option>
+              </select>
+            </div>
+          </div>
+          <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+            <Btn variant="secondary" onClick={()=>setModalNovaExtra(false)}>Cancelar</Btn>
+            <Btn onClick={addExtra}>✔ Criar</Btn>
+          </div>
+        </Modal>
+      )}
+
+      {/* Add dia extra modal */}
+      {modalDia!==null && (
+        <Modal title="Adicionar dia à extra" onClose={()=>setModalDia(null)}>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+            <Input label="Dia" type="number" min={1} max={nDias} value={formDia.dia} onChange={e=>setFormDia(f=>({...f,dia:e.target.value}))}/>
+            <Input label="Hora início" type="time" value={formDia.hi} onChange={e=>setFormDia(f=>({...f,hi:e.target.value}))}/>
+            <Input label="Hora fim" type="time" value={formDia.hf} onChange={e=>setFormDia(f=>({...f,hf:e.target.value}))}/>
+          </div>
+          <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+            <Btn variant="secondary" onClick={()=>setModalDia(null)}>Cancelar</Btn>
+            <Btn onClick={()=>addDiaExtra(modalDia)}>+ Adicionar</Btn>
+          </div>
+        </Modal>
+      )}
+
+      {/* Add membro extra modal */}
+      {modalMbrExtra!==null && (
+        <Modal title="Adicionar policial ao dia" onClose={()=>{setModalMbrExtra(null);setBuscaExtra("");}}>
+          <Input label="Buscar" value={buscaExtra} onChange={e=>setBuscaExtra(e.target.value)} placeholder="Nome ou matrícula"/>
+          <div style={{maxHeight:"40vh",overflowY:"auto",display:"flex",flexDirection:"column",gap:4,marginBottom:12}}>
+            {officers.filter(o=>{
+              const q=buscaExtra.toLowerCase();
+              return (o.situacao||"Ativo")!=="Transferido"&&(!q||o.nome.toLowerCase().includes(q)||String(o.matricula).includes(q));
+            }).slice(0,30).map(o=>{
+              const extra=extrasAtual.find(e=>e.id===modalMbrExtra.extraId);
+              const diaObj=extra?.dias?.find(d=>d.dia===modalMbrExtra.dia);
+              const jaEsta=(diaObj?.membros||[]).some(m=>m.policialId===o.id);
+              return (
+                <button key={o.id} disabled={jaEsta} onClick={()=>addMbrExtra(modalMbrExtra.extraId,modalMbrExtra.dia,o.id)}
+                  style={{textAlign:"left",padding:"8px 12px",border:"1px solid #e5e7eb",borderRadius:8,
+                    background:jaEsta?"#f3f4f6":"#fff",cursor:jaEsta?"not-allowed":"pointer",opacity:jaEsta?0.5:1}}>
+                  <span style={{fontSize:12,fontWeight:600}}>{o.grau} {o.nome}</span>
+                  {jaEsta&&<span style={{fontSize:10,color:"#059669",marginLeft:8}}>✓ escalado</span>}
+                </button>
+              );
+            })}
+          </div>
+          <Btn variant="secondary" onClick={()=>{setModalMbrExtra(null);setBuscaExtra("");}}>Fechar</Btn>
         </Modal>
       )}
 
@@ -4503,12 +4568,12 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16,flexWrap:"wrap",gap:8}}>
         <div>
           <h2 style={{margin:0,fontSize:18,fontWeight:700,color:"#1e3a5f"}}>📋 Escalas</h2>
-          <p style={{margin:"2px 0 0",fontSize:12,color:"#6b7280"}}>Controle de escalas ordinárias e extras — todos os pelotões</p>
+          <p style={{margin:"2px 0 0",fontSize:12,color:"#6b7280"}}>Ordinária e extras — todos os pelotões</p>
         </div>
         <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
           <select value={mes} onChange={e=>setMes(Number(e.target.value))}
             style={{padding:"6px 10px",border:"1px solid #d1d5db",borderRadius:7,fontSize:13}}>
-            {MESES_NM.map((m,i)=><option key={i+1} value={i+1}>{m}</option>)}
+            {ESC_MESES.map((m,i)=><option key={i+1} value={i+1}>{m}</option>)}
           </select>
           <select value={ano} onChange={e=>setAno(Number(e.target.value))}
             style={{padding:"6px 10px",border:"1px solid #d1d5db",borderRadius:7,fontSize:13}}>
@@ -4517,7 +4582,8 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
           <div style={{display:"flex",border:"1px solid #d1d5db",borderRadius:7,overflow:"hidden"}}>
             {[{id:"ord",l:"📋 Ordinária"},{id:"ext",l:"⚡ Extras"}].map(t=>(
               <button key={t.id} onClick={()=>setAba(t.id)}
-                style={{padding:"6px 14px",border:"none",background:aba===t.id?"#1e3a5f":"#fff",color:aba===t.id?"#fff":"#374151",fontWeight:aba===t.id?600:400,cursor:"pointer",fontSize:12}}>
+                style={{padding:"6px 14px",border:"none",background:aba===t.id?"#1e3a5f":"#fff",
+                  color:aba===t.id?"#fff":"#374151",fontWeight:aba===t.id?600:400,cursor:"pointer",fontSize:12}}>
                 {t.l}
               </button>
             ))}
@@ -4525,45 +4591,44 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
         </div>
       </div>
 
-      {/* ══ ORDINÁRIA ══════════════════════════════════════════════════ */}
+      {/* ══ ORDINÁRIA ══ */}
       {aba==="ord" && (
         <div>
-          {/* Resumo rápido de horas */}
           {escAtual && (()=>{
             const todos=[];
             (escAtual.secoes||[]).forEach(s=>(s.membros||[]).forEach(m=>{
               const h=calcH(m.celulas,m.policialId);
-              if(h.soma>0)todos.push({...h,pid:m.policialId});
+              if(h.soma>0)todos.push(h);
             }));
-            if(!todos.length)return null;
-            const totD=todos.reduce((a,x)=>a+x.d,0),totN=todos.reduce((a,x)=>a+x.n,0);
-            return <div style={{background:"#f0f4ff",borderRadius:8,padding:"8px 14px",marginBottom:14,display:"flex",gap:16,fontSize:12}}>
-              <span>👥 {todos.length} policiais escalados</span>
-              <span>☀️ {totD}h diurnas</span>
-              <span>🌙 {totN}h noturnas</span>
-              <span style={{fontWeight:700}}>⏱ Total: {totD+totN}h</span>
-            </div>;
+            if(!todos.length) return null;
+            const tD=todos.reduce((a,x)=>a+x.d,0), tN=todos.reduce((a,x)=>a+x.n,0);
+            return (
+              <div style={{background:"#f0f4ff",borderRadius:8,padding:"8px 14px",marginBottom:14,display:"flex",gap:16,fontSize:12,flexWrap:"wrap"}}>
+                <span>👥 {todos.length} policiais com horas lançadas</span>
+                <span>☀️ {tD}h diurnas</span>
+                <span>🌙 {tN}h noturnas</span>
+                <span style={{fontWeight:700}}>⏱ Total: {tD+tN}h</span>
+              </div>
+            );
           })()}
 
-          {/* Botão nova seção */}
           <div style={{display:"flex",justifyContent:"flex-end",marginBottom:12}}>
             <Btn small onClick={()=>setModalSec(true)}>+ Nova seção</Btn>
           </div>
 
           {(!escAtual||(escAtual.secoes||[]).length===0) && (
             <div style={{textAlign:"center",padding:"40px 20px",background:"#f9fafb",borderRadius:10,color:"#9ca3af",fontSize:13}}>
-              Nenhuma seção criada.<br/>Clique em <strong>"+ Nova seção"</strong> para começar (ex: COMANDO, 1º PELOTÃO — CENTRO).
+              Nenhuma seção criada. Clique em <strong>+ Nova seção</strong> para começar.<br/>
+              Exemplos: <em>COMANDO, 1º PELOTÃO — CENTRO, BCS — SETOR 1</em>
             </div>
           )}
 
-          {/* Seções */}
           {(escAtual?.secoes||[]).map(sec=>(
-            <div key={sec.id} style={{marginBottom:20,borderRadius:10,overflow:"hidden",border:"1px solid #e5e7eb",boxShadow:"0 1px 4px rgba(0,0,0,0.06)"}}>
-              {/* Cabeçalho da seção */}
+            <div key={sec.id} style={{marginBottom:20,borderRadius:10,overflow:"hidden",border:"1px solid #e5e7eb"}}>
               <div style={{background:sec.cor||"#1e3a5f",padding:"10px 14px",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
                 <span style={{color:"#fff",fontWeight:700,fontSize:14}}>{sec.nome}</span>
                 <div style={{display:"flex",gap:6}}>
-                  <button onClick={()=>{setModalMbr(sec.id);setBusca("");}}
+                  <button onClick={()=>{setModalMbr(sec.id);setBuscaMbr("");}}
                     style={{background:"rgba(255,255,255,0.2)",border:"none",color:"#fff",borderRadius:5,padding:"3px 10px",fontSize:11,cursor:"pointer",fontWeight:600}}>
                     + Policial
                   </button>
@@ -4573,68 +4638,69 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
               </div>
 
               {(sec.membros||[]).length===0 && (
-                <div style={{padding:"16px",textAlign:"center",color:"#9ca3af",fontSize:12,background:"#fafafa"}}>
-                  Nenhum policial. Clique em "+ Policial" para adicionar.
+                <div style={{padding:16,textAlign:"center",color:"#9ca3af",fontSize:12,background:"#fafafa"}}>
+                  Nenhum policial. Clique em + Policial para adicionar.
                 </div>
               )}
 
               {(sec.membros||[]).length>0 && (
                 <div style={{overflowX:"auto"}}>
-                  <table style={{borderCollapse:"collapse",fontSize:9,tableLayout:"fixed",width:"max-content"}}>
+                  <table style={{borderCollapse:"collapse",tableLayout:"fixed",width:"max-content"}}>
                     <colgroup>
-                      <col style={{width:100}}/>
-                      <col style={{width:160}}/>
+                      <col style={{width:100}}/><col style={{width:170}}/>
                       {dias.map(d=><col key={d} style={{width:26}}/>)}
-                      <col style={{width:32}}/><col style={{width:28}}/><col style={{width:32}}/>
+                      <col style={{width:30}}/><col style={{width:28}}/><col style={{width:30}}/>
                     </colgroup>
                     <thead>
                       <tr>
-                        <th style={{...thS,width:100,textAlign:"left",paddingLeft:6}}>FUNÇÃO</th>
-                        <th style={{...thS,width:160,textAlign:"left",paddingLeft:6}}>NOME</th>
+                        <th style={{...ESC_THC,textAlign:"left",paddingLeft:6,width:100}}>FUNÇÃO</th>
+                        <th style={{...ESC_THC,textAlign:"left",paddingLeft:6,width:170}}>NOME</th>
                         {dias.map(d=>{
-                          const wd=DS_NM[(primDia+d-1)%7];
-                          const isWkd=wd==="Sáb"||wd==="Dom";
-                          return <th key={d} style={{...thS,background:isWkd?"#ffe4e6":"#f9fafb",color:isWkd?"#9f1239":"#374151"}}>{d}</th>;
+                          const wd=ESC_DS[(primDia+d-1)%7];
+                          const wk=wd==="Sáb"||wd==="Dom";
+                          return <th key={d} style={{...ESC_THC,background:wk?"#ffe4e6":"#f9fafb",color:wk?"#9f1239":"#374151"}}>{d}</th>;
                         })}
-                        <th style={{...thS,background:"#dbeafe",width:32}}>D</th>
-                        <th style={{...thS,background:"#ede9fe",width:28}}>N</th>
-                        <th style={{...thS,background:"#dcfce7",width:32}}>Σ</th>
+                        <th style={{...ESC_THC,background:"#dbeafe",width:30}}>D</th>
+                        <th style={{...ESC_THC,background:"#ede9fe",width:28}}>N</th>
+                        <th style={{...ESC_THC,background:"#dcfce7",width:30}}>Σ</th>
                       </tr>
                       <tr>
-                        <th style={{...thS,background:"#f1f5f9"}}></th>
-                        <th style={{...thS,background:"#f1f5f9"}}></th>
+                        <th style={{...ESC_THC,background:"#f1f5f9"}}></th>
+                        <th style={{...ESC_THC,background:"#f1f5f9"}}></th>
                         {dias.map(d=>{
-                          const wd=DS_NM[(primDia+d-1)%7];
-                          const isWkd=wd==="Sáb"||wd==="Dom";
-                          return <th key={d} style={{...thS,background:isWkd?"#ffe4e6":"#f1f5f9",color:isWkd?"#9f1239":"#6b7280",fontSize:8}}>{wd.slice(0,2)}</th>;
+                          const wd=ESC_DS[(primDia+d-1)%7];
+                          const wk=wd==="Sáb"||wd==="Dom";
+                          return <th key={d} style={{...ESC_THC,background:wk?"#ffe4e6":"#f1f5f9",color:wk?"#9f1239":"#6b7280",fontSize:8}}>{wd.slice(0,2)}</th>;
                         })}
-                        <th style={{...thS,background:"#dbeafe"}}></th>
-                        <th style={{...thS,background:"#ede9fe"}}></th>
-                        <th style={{...thS,background:"#dcfce7"}}></th>
+                        <th style={{...ESC_THC,background:"#dbeafe"}}></th>
+                        <th style={{...ESC_THC,background:"#ede9fe"}}></th>
+                        <th style={{...ESC_THC,background:"#dcfce7"}}></th>
                       </tr>
                     </thead>
                     <tbody>
                       {(sec.membros||[]).map(m=>{
                         const o=getO(m.policialId);
                         const h=calcH(m.celulas,m.policialId);
-                        return <tr key={m.id}>
-                          <td style={{...tdS,width:100,fontSize:8,padding:"1px 4px",maxWidth:100,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}
-                            title={m.funcao}>{m.funcao}</td>
-                          <td style={{...tdS,width:160,fontSize:8,padding:"1px 4px",maxWidth:160,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",display:"flex",alignItems:"center",gap:4,border:"1px solid #e5e7eb"}}>
-                            <span title={o?o.nome+"\n"+o.grau:"?"}
-                              onClick={()=>setConfirmDel({msg:`Remover ${o?.nome||"?"}?`,action:()=>delMbr(sec.id,m.id)})}
-                              style={{color:"#dc2626",cursor:"pointer",fontSize:10,padding:"1px"}}>✕</span>
-                            <span style={{flex:1,overflow:"hidden",textOverflow:"ellipsis"}}>{o?o.grau+" "+o.nome.split(" ").slice(-2).join(" "):"?"}</span>
-                          </td>
-                          {dias.map(d=>{
-                            const af=getAfast(m.policialId,d);
-                            const leg=(m.celulas||{})[d];
-                            return <CellPicker key={d} secId={sec.id} pid={m.policialId} dia={d} leg={leg} fromAfast={af}/>;
-                          })}
-                          <td style={{...tdS,background:"#eff6ff",textAlign:"center",fontWeight:700,fontSize:9,color:"#1d4ed8"}}>{h.d||""}</td>
-                          <td style={{...tdS,background:"#f5f3ff",textAlign:"center",fontWeight:700,fontSize:9,color:"#6d28d9"}}>{h.n||""}</td>
-                          <td style={{...tdS,background:"#f0fdf4",textAlign:"center",fontWeight:700,fontSize:9,color:"#15803d"}}>{h.soma||""}</td>
-                        </tr>;
+                        const nomeAbrev=o?o.grau+" "+o.nome.split(" ").slice(-2).join(" "):"?";
+                        return (
+                          <tr key={m.id}>
+                            <td style={{...ESC_TDC,textAlign:"left",paddingLeft:4,fontSize:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}
+                              title={m.funcao}>{m.funcao}</td>
+                            <td style={{...ESC_TDC,textAlign:"left",paddingLeft:4,paddingRight:4,fontSize:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                              <span onClick={()=>setConfirmDel({msg:`Remover ${o?.nome||"?"}?`,action:()=>delMbr(sec.id,m.id)})}
+                                style={{color:"#dc2626",cursor:"pointer",marginRight:4,fontSize:10}}>✕</span>
+                              <span title={o?o.nome+"\n"+o.grau:"?"}>{nomeAbrev}</span>
+                            </td>
+                            {dias.map(d=>(
+                              <EscCellPicker key={d} secId={sec.id} pid={m.policialId} dia={d}
+                                leg={(m.celulas||{})[d]} afTipo={getAfTipo(m.policialId,d)}
+                                primDia={primDia} onEdit={setEditCell}/>
+                            ))}
+                            <td style={{...ESC_TDC,background:"#eff6ff",fontWeight:700,fontSize:9,color:"#1d4ed8"}}>{h.d||""}</td>
+                            <td style={{...ESC_TDC,background:"#f5f3ff",fontWeight:700,fontSize:9,color:"#6d28d9"}}>{h.n||""}</td>
+                            <td style={{...ESC_TDC,background:"#f0fdf4",fontWeight:700,fontSize:9,color:"#15803d"}}>{h.soma||""}</td>
+                          </tr>
+                        );
                       })}
                     </tbody>
                   </table>
@@ -4645,98 +4711,34 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
         </div>
       )}
 
-      {/* ══ EXTRAS ═════════════════════════════════════════════════════ */}
+      {/* ══ EXTRAS ══ */}
       {aba==="ext" && (
         <div>
-          {/* Add extra modal */}
-          {modalNovaExtra && (
-            <Modal title="Nova escala extra" onClose={()=>setModalNovaExtra(false)}>
-              <Input label="Nome da extra" value={formExtra.nome} onChange={e=>setFormExtra(f=>({...f,nome:e.target.value}))} placeholder="Ex: OPERAÇÃO CARNAVAL"/>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-                <Input label="Sigla (até 3 letras)" value={formExtra.sigla} onChange={e=>setFormExtra(f=>({...f,sigla:e.target.value.toUpperCase().slice(0,3)}))} placeholder="EXT"/>
-                <div>
-                  <label style={{fontSize:12,color:"#374151",fontWeight:500,display:"block",marginBottom:4}}>Tipo</label>
-                  <select value={formExtra.tipo} onChange={e=>setFormExtra(f=>({...f,tipo:e.target.value}))}
-                    style={{width:"100%",padding:"8px 10px",border:"1px solid #d1d5db",borderRadius:7,fontSize:13}}>
-                    <option value="HE">Horas Extras (HE)</option>
-                    <option value="VD">Voluntário de Dia (VD)</option>
-                  </select>
-                </div>
-              </div>
-              <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
-                <Btn variant="secondary" onClick={()=>setModalNovaExtra(false)}>Cancelar</Btn>
-                <Btn onClick={addExtra}>✔ Criar extra</Btn>
-              </div>
-            </Modal>
-          )}
-
-          {/* Add dia extra modal */}
-          {modalDia && (
-            <Modal title="Adicionar dia à extra" onClose={()=>setModalDia(null)}>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
-                <Input label="Dia do mês" type="number" min={1} max={nDias} value={formDia.dia} onChange={e=>setFormDia(f=>({...f,dia:e.target.value}))}/>
-                <Input label="Hora início" type="time" value={formDia.hi} onChange={e=>setFormDia(f=>({...f,hi:e.target.value}))}/>
-                <Input label="Hora fim" type="time" value={formDia.hf} onChange={e=>setFormDia(f=>({...f,hf:e.target.value}))}/>
-              </div>
-              <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
-                <Btn variant="secondary" onClick={()=>setModalDia(null)}>Cancelar</Btn>
-                <Btn onClick={()=>addDiaExtra(modalDia)}>+ Adicionar dia</Btn>
-              </div>
-            </Modal>
-          )}
-
-          {/* Add membro extra modal */}
-          {modalMbrExtra && (
-            <Modal title="Adicionar policial ao dia" onClose={()=>{setModalMbrExtra(null);setBuscaExtra("");}}>
-              <Input label="Buscar" value={buscaExtra} onChange={e=>setBuscaExtra(e.target.value)} placeholder="Nome ou matrícula"/>
-              <div style={{maxHeight:"40vh",overflowY:"auto",display:"flex",flexDirection:"column",gap:4,marginBottom:12}}>
-                {officers.filter(o=>{
-                  const q=buscaExtra.toLowerCase();
-                  return !q||(o.nome.toLowerCase().includes(q)||o.matricula.includes(q));
-                }).filter(o=>o.situacao!=="Transferido").slice(0,30).map(o=>{
-                  const extra=extrasAtual.find(e=>e.id===modalMbrExtra.extraId);
-                  const dia=extra?.dias?.find(d=>d.dia===modalMbrExtra.dia);
-                  const jaEsta=(dia?.membros||[]).some(m=>m.policialId===o.id);
-                  return <button key={o.id} disabled={jaEsta}
-                    onClick={()=>addMbrExtra(modalMbrExtra.extraId,modalMbrExtra.dia,o.id)}
-                    style={{textAlign:"left",padding:"8px 12px",border:"1px solid #e5e7eb",borderRadius:8,background:jaEsta?"#f3f4f6":"#fff",cursor:jaEsta?"not-allowed":"pointer",opacity:jaEsta?0.5:1}}>
-                    <span style={{fontSize:12,fontWeight:600}}>{o.grau} {o.nome}</span>
-                    {jaEsta&&<span style={{fontSize:10,color:"#059669",marginLeft:8}}>✓ escalado</span>}
-                  </button>;
-                })}
-              </div>
-              <Btn variant="secondary" onClick={()=>{setModalMbrExtra(null);setBuscaExtra("");}}>Fechar</Btn>
-            </Modal>
-          )}
-
           <div style={{display:"flex",justifyContent:"flex-end",marginBottom:12}}>
             <Btn small onClick={()=>setModalNovaExtra(true)}>+ Nova extra</Btn>
           </div>
 
           {extrasAtual.length===0 && (
             <div style={{textAlign:"center",padding:"40px 20px",background:"#f9fafb",borderRadius:10,color:"#9ca3af",fontSize:13}}>
-              Nenhuma escala extra em {MESES_NM[mes-1]}/{ano}.<br/>Clique em "+ Nova extra" para criar.
+              Nenhuma escala extra em {ESC_MESES[mes-1]}/{ano}.<br/>Clique em <strong>+ Nova extra</strong> para criar.
             </div>
           )}
 
-          {/* Lista de extras */}
           <div style={{display:"flex",flexDirection:"column",gap:12}}>
             {extrasAtual.map(ex=>{
               const isOpen=extraVer===ex.id;
-              // compute hours table
-              const pidSet=new Set();
-              (ex.dias||[]).forEach(d=>(d.membros||[]).forEach(m=>pidSet.add(m.policialId)));
+              const pidCount=new Set((ex.dias||[]).flatMap(d=>(d.membros||[]).map(m=>m.policialId))).size;
               return (
                 <div key={ex.id} style={{border:"1px solid #e5e7eb",borderRadius:10,overflow:"hidden"}}>
                   <div style={{background:"linear-gradient(135deg,#1e3a5f,#2d5986)",padding:"10px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",cursor:"pointer"}}
                     onClick={()=>setExtraVer(isOpen?null:ex.id)}>
-                    <div>
+                    <div style={{display:"flex",alignItems:"center",gap:8}}>
                       <span style={{color:"#fff",fontWeight:700,fontSize:14}}>{ex.nome}</span>
-                      <span style={{marginLeft:8,background:"rgba(255,255,255,0.2)",color:"#fff",borderRadius:4,padding:"1px 6px",fontSize:10,fontWeight:700}}>{ex.sigla}</span>
-                      <span style={{marginLeft:6,color:"rgba(255,255,255,0.7)",fontSize:11}}>{ex.tipo}</span>
+                      <span style={{background:"rgba(255,255,255,0.2)",color:"#fff",borderRadius:4,padding:"1px 6px",fontSize:10,fontWeight:700}}>{ex.sigla}</span>
+                      <span style={{color:"rgba(255,255,255,0.7)",fontSize:11}}>{ex.tipo}</span>
                     </div>
                     <div style={{display:"flex",gap:6,alignItems:"center"}}>
-                      <span style={{color:"rgba(255,255,255,0.7)",fontSize:11}}>{(ex.dias||[]).length} dia(s) · {pidSet.size} policial(is)</span>
+                      <span style={{color:"rgba(255,255,255,0.7)",fontSize:11}}>{(ex.dias||[]).length} dia(s) · {pidCount} pol.</span>
                       <span style={{color:"#fff",fontSize:12}}>{isOpen?"▲":"▼"}</span>
                       <button onClick={e=>{e.stopPropagation();setConfirmDel({msg:`Excluir extra "${ex.nome}"?`,action:()=>delExtra(ex.id)});}}
                         style={{background:"rgba(220,38,38,0.5)",border:"none",color:"#fff",borderRadius:5,padding:"3px 8px",fontSize:11,cursor:"pointer"}}>🗑</button>
@@ -4755,14 +4757,14 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
                       )}
 
                       {[...(ex.dias||[])].sort((a,b)=>a.dia-b.dia).map(d=>{
-                        const wd=DS_NM[(primDia+d.dia-1)%7];
+                        const wd=ESC_DS[(primDia+d.dia-1)%7];
                         return (
                           <div key={d.dia} style={{border:"1px solid #e5e7eb",borderRadius:8,padding:10,marginBottom:8,background:"#f9fafb"}}>
                             <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:6}}>
-                              <div>
-                                <span style={{fontWeight:700,fontSize:13,color:"#1e3a5f"}}>Dia {d.dia}/{mes} ({wd})</span>
-                                <span style={{marginLeft:8,fontSize:11,color:"#6b7280"}}>{d.hi}–{d.hf}</span>
-                                <span style={{marginLeft:6,background:"#dbeafe",color:"#1d4ed8",borderRadius:4,padding:"1px 6px",fontSize:10,fontWeight:700}}>{d.horas?.toFixed(1)||"?"}h</span>
+                              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                                <span style={{fontWeight:700,fontSize:13,color:"#1e3a5f"}}>Dia {d.dia} ({wd})</span>
+                                <span style={{fontSize:11,color:"#6b7280"}}>{d.hi}–{d.hf}</span>
+                                <span style={{background:"#dbeafe",color:"#1d4ed8",borderRadius:4,padding:"1px 6px",fontSize:10,fontWeight:700}}>{(d.horas||0).toFixed(1)}h</span>
                               </div>
                               <div style={{display:"flex",gap:4}}>
                                 <button onClick={()=>{setModalMbrExtra({extraId:ex.id,dia:d.dia});setBuscaExtra("");}}
@@ -4773,51 +4775,54 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
                             </div>
                             {(d.membros||[]).length===0 && <div style={{color:"#9ca3af",fontSize:11}}>Nenhum policial neste dia.</div>}
                             <div style={{display:"flex",flexWrap:"wrap",gap:4}}>
-                              {[...(d.membros||[])].sort((a,b)=>{
-                                const oa=getO(a.policialId),ob=getO(b.policialId);
-                                return rankSort(oa||{},ob||{});
-                              }).map(m=>{
+                              {[...(d.membros||[])].sort((a,b)=>rankSort(getO(a.policialId)||{},getO(b.policialId)||{})).map(m=>{
                                 const o=getO(m.policialId);
-                                return <div key={m.policialId} style={{background:"#fff",border:"1px solid #e5e7eb",borderRadius:6,padding:"3px 8px",fontSize:11,display:"flex",alignItems:"center",gap:4}}>
-                                  <span>{o?o.grau+" "+o.nome.split(" ").slice(-2).join(" "):"?"}</span>
-                                  <button onClick={()=>delMbrExtra(ex.id,d.dia,m.policialId)}
-                                    style={{background:"none",border:"none",color:"#dc2626",cursor:"pointer",fontSize:12,padding:0}}>✕</button>
-                                </div>;
+                                return (
+                                  <div key={m.policialId} style={{background:"#fff",border:"1px solid #e5e7eb",borderRadius:6,padding:"3px 8px",fontSize:11,display:"flex",alignItems:"center",gap:4}}>
+                                    <span>{o?o.grau+" "+o.nome.split(" ").slice(-2).join(" "):"?"}</span>
+                                    <button onClick={()=>delMbrExtra(ex.id,d.dia,m.policialId)}
+                                      style={{background:"none",border:"none",color:"#dc2626",cursor:"pointer",fontSize:11,padding:0}}>✕</button>
+                                  </div>
+                                );
                               })}
                             </div>
                           </div>
                         );
                       })}
 
-                      {/* Resumo de horas por policial */}
-                      {pidSet.size>0 && (
-                        <div style={{marginTop:12,borderTop:"1px solid #e5e7eb",paddingTop:12}}>
-                          <div style={{fontSize:12,fontWeight:600,color:"#374151",marginBottom:8}}>📊 Relação de horas</div>
-                          <div style={{overflowX:"auto"}}>
+                      {/* Relação de horas por policial desta extra */}
+                      {(()=>{
+                        const pids=new Set((ex.dias||[]).flatMap(d=>(d.membros||[]).map(m=>m.policialId)));
+                        if(!pids.size) return null;
+                        return (
+                          <div style={{marginTop:12,borderTop:"1px solid #e5e7eb",paddingTop:12}}>
+                            <div style={{fontSize:12,fontWeight:600,color:"#374151",marginBottom:8}}>📊 Relação de horas</div>
                             <table style={{borderCollapse:"collapse",fontSize:11,width:"100%"}}>
                               <thead>
                                 <tr style={{background:"#1e3a5f",color:"#fff"}}>
-                                  <th style={{padding:"6px 10px",textAlign:"left"}}>Policial</th>
-                                  <th style={{padding:"6px 10px",textAlign:"center"}}>{ex.tipo}</th>
-                                  <th style={{padding:"6px 10px",textAlign:"center"}}>Dias</th>
+                                  <th style={{padding:"5px 10px",textAlign:"left"}}>Policial</th>
+                                  <th style={{padding:"5px 10px",textAlign:"center"}}>{ex.tipo}</th>
+                                  <th style={{padding:"5px 10px",textAlign:"center"}}>Dias</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {[...pidSet].map((pid,i)=>{
+                                {[...pids].sort((a,b)=>rankSort(getO(a)||{},getO(b)||{})).map((pid,i)=>{
                                   const o=getO(pid);
                                   const diasPol=(ex.dias||[]).filter(d=>(d.membros||[]).some(m=>m.policialId===pid));
                                   const totalH=diasPol.reduce((a,d)=>a+(d.horas||0),0);
-                                  return <tr key={pid} style={{background:i%2===0?"#fff":"#f9fafb"}}>
-                                    <td style={{padding:"5px 10px"}}>{o?o.grau+" "+o.nome:"?"}</td>
-                                    <td style={{padding:"5px 10px",textAlign:"center",fontWeight:700}}>{totalH.toFixed(1)}h</td>
-                                    <td style={{padding:"5px 10px",textAlign:"center",color:"#6b7280"}}>{diasPol.map(d=>d.dia).join(", ")}</td>
-                                  </tr>;
+                                  return (
+                                    <tr key={pid} style={{background:i%2===0?"#fff":"#f9fafb"}}>
+                                      <td style={{padding:"4px 10px"}}>{o?o.grau+" "+o.nome:"?"}</td>
+                                      <td style={{padding:"4px 10px",textAlign:"center",fontWeight:700}}>{totalH.toFixed(1)}h</td>
+                                      <td style={{padding:"4px 10px",textAlign:"center",color:"#6b7280"}}>{diasPol.map(d=>d.dia).join(", ")}</td>
+                                    </tr>
+                                  );
                                 })}
                               </tbody>
                             </table>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   )}
                 </div>
@@ -4825,39 +4830,46 @@ function ModEscalas({ officers, afastamentos, loggedUser }) {
             })}
           </div>
 
-          {/* Resumo geral de extras do mês */}
-          {extrasAtual.length>0 && (()=>{
-            const allPids=new Set();
-            extrasAtual.forEach(e=>(e.dias||[]).forEach(d=>(d.membros||[]).forEach(m=>allPids.add(m.policialId))));
-            if(!allPids.size)return null;
+          {/* Resumo geral do mês (todas as extras) */}
+          {(()=>{
+            const allPids=new Set(extrasAtual.flatMap(e=>(e.dias||[]).flatMap(d=>(d.membros||[]).map(m=>m.policialId))));
+            if(allPids.size===0) return null;
             return (
               <div style={{marginTop:16,border:"1px solid #e5e7eb",borderRadius:10,overflow:"hidden"}}>
                 <div style={{background:"#f0f4ff",padding:"10px 14px",fontWeight:600,fontSize:13,color:"#1e3a5f"}}>
-                  📊 Resumo geral de extras — {MESES_NM[mes-1]}/{ano}
+                  📊 Resumo geral de extras — {ESC_MESES[mes-1]}/{ano}
                 </div>
-                <div style={{overflowX:"auto"}}>
-                  <table style={{borderCollapse:"collapse",fontSize:11,width:"100%"}}>
-                    <thead>
-                      <tr style={{background:"#1e3a5f",color:"#fff"}}>
-                        <th style={{padding:"6px 10px",textAlign:"left"}}>Policial</th>
-                        <th style={{padding:"6px 10px",textAlign:"center"}}>HE (h)</th>
-                        <th style={{padding:"6px 10px",textAlign:"center"}}>VD (h)</th>
-                        <th style={{padding:"6px 10px",textAlign:"center"}}>Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...allPids].map((pid,i)=>{
-                        const o=getO(pid); const h=calcHExtra(pid);
-                        return <tr key={pid} style={{background:i%2===0?"#fff":"#f9fafb"}}>
+                <table style={{borderCollapse:"collapse",fontSize:11,width:"100%"}}>
+                  <thead>
+                    <tr style={{background:"#1e3a5f",color:"#fff"}}>
+                      <th style={{padding:"6px 10px",textAlign:"left"}}>Policial</th>
+                      <th style={{padding:"6px 10px",textAlign:"center"}}>HE (h)</th>
+                      <th style={{padding:"6px 10px",textAlign:"center"}}>VD (h)</th>
+                      <th style={{padding:"6px 10px",textAlign:"center"}}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...allPids].sort((a,b)=>rankSort(getO(a)||{},getO(b)||{})).map((pid,i)=>{
+                      const o=getO(pid);
+                      let he=0,vd=0;
+                      extrasAtual.forEach(ex=>{
+                        (ex.dias||[]).forEach(d=>{
+                          if((d.membros||[]).some(m=>m.policialId===pid)){
+                            if(ex.tipo==="HE") he+=d.horas||0; else vd+=d.horas||0;
+                          }
+                        });
+                      });
+                      return (
+                        <tr key={pid} style={{background:i%2===0?"#fff":"#f9fafb"}}>
                           <td style={{padding:"5px 10px"}}>{o?o.grau+" "+o.nome:"?"}</td>
-                          <td style={{padding:"5px 10px",textAlign:"center",color:"#1d4ed8",fontWeight:h.he?700:400}}>{h.he?h.he.toFixed(1)+"h":"—"}</td>
-                          <td style={{padding:"5px 10px",textAlign:"center",color:"#059669",fontWeight:h.vd?700:400}}>{h.vd?h.vd.toFixed(1)+"h":"—"}</td>
-                          <td style={{padding:"5px 10px",textAlign:"center",fontWeight:700}}>{h.total.toFixed(1)}h</td>
-                        </tr>;
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                          <td style={{padding:"5px 10px",textAlign:"center",color:"#1d4ed8",fontWeight:he?700:400}}>{he?he.toFixed(1)+"h":"—"}</td>
+                          <td style={{padding:"5px 10px",textAlign:"center",color:"#059669",fontWeight:vd?700:400}}>{vd?vd.toFixed(1)+"h":"—"}</td>
+                          <td style={{padding:"5px 10px",textAlign:"center",fontWeight:700}}>{(he+vd).toFixed(1)}h</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             );
           })()}
