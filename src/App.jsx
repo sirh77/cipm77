@@ -4283,33 +4283,33 @@ function EscCellPicker({ secId, pid, dia, leg, afTipo, primDia, onEdit }) {
 
 function ModEscalas({ officers, afastamentos, loggedUser }) {
   const hj = new Date();
-  const [mes, setMes] = React.useState(hj.getMonth()+1);
-  const [ano, setAno] = React.useState(hj.getFullYear());
-  const [aba, setAba] = React.useState("ord");
+  const [mes, setMes] = useState(hj.getMonth()+1);
+  const [ano, setAno] = useState(hj.getFullYear());
+  const [aba, setAba] = useState("ord");
   const [escalas, setEscalas] = useSupabaseState("sirh_escalas_ord_v1", []);
   const [extrasEsc, setExtrasEsc] = useSupabaseState("sirh_escalas_ext_v1", []);
-  const [editCell, setEditCell] = React.useState(null);
-  const [modalSec, setModalSec] = React.useState(false);
-  const [formSec, setFormSec] = React.useState({nome:"",cor:"#1e3a5f"});
-  const [modalMbr, setModalMbr] = React.useState(null);
-  const [buscaMbr, setBuscaMbr] = React.useState("");
-  const [confirmDel, setConfirmDel] = React.useState(null);
-  const [modalNovaExtra, setModalNovaExtra] = React.useState(false);
-  const [formExtra, setFormExtra] = React.useState({nome:"",sigla:"",tipo:"HE"});
-  const [extraVer, setExtraVer] = React.useState(null);
-  const [modalDia, setModalDia] = React.useState(null);
-  const [formDia, setFormDia] = React.useState({dia:"",hi:"18:00",hf:"06:00"});
-  const [modalMbrExtra, setModalMbrExtra] = React.useState(null);
-  const [buscaExtra, setBuscaExtra] = React.useState("");
+  const [editCell, setEditCell] = useState(null);
+  const [modalSec, setModalSec] = useState(false);
+  const [formSec, setFormSec] = useState({nome:"",cor:"#1e3a5f"});
+  const [modalMbr, setModalMbr] = useState(null);
+  const [buscaMbr, setBuscaMbr] = useState("");
+  const [confirmDel, setConfirmDel] = useState(null);
+  const [modalNovaExtra, setModalNovaExtra] = useState(false);
+  const [formExtra, setFormExtra] = useState({nome:"",sigla:"",tipo:"HE"});
+  const [extraVer, setExtraVer] = useState(null);
+  const [modalDia, setModalDia] = useState(null);
+  const [formDia, setFormDia] = useState({dia:"",hi:"18:00",hf:"06:00"});
+  const [modalMbrExtra, setModalMbrExtra] = useState(null);
+  const [buscaExtra, setBuscaExtra] = useState("");
 
   const nDias = new Date(ano, mes, 0).getDate();
   const primDia = new Date(ano, mes-1, 1).getDay();
   const dias = Array.from({length:nDias},(_,i)=>i+1);
 
-  const escAtual = React.useMemo(()=>escalas.find(e=>e.mes===mes&&e.ano===ano)||null,[escalas,mes,ano]);
-  const extrasAtual = React.useMemo(()=>extrasEsc.filter(e=>e.mes===mes&&e.ano===ano),[extrasEsc,mes,ano]);
+  const escAtual = useMemo(()=>escalas.find(e=>e.mes===mes&&e.ano===ano)||null,[escalas,mes,ano]);
+  const extrasAtual = useMemo(()=>extrasEsc.filter(e=>e.mes===mes&&e.ano===ano),[extrasEsc,mes,ano]);
 
-  const getO = React.useCallback(id=>officers.find(o=>o.id===Number(id)),[officers]);
+  const getO = useCallback(id=>officers.find(o=>o.id===Number(id)),[officers]);
 
   function getAfTipo(pid,dia) {
     const ds=`${ano}-${String(mes).padStart(2,"0")}-${String(dia).padStart(2,"0")}`;
