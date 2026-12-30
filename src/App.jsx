@@ -1269,6 +1269,32 @@ function PolicialDetail({ officer, onClose, onEdit, perm, ferias, afastamentos, 
 // ──────────────────────────────────────────────
 // MÓDULO EFETIVO
 // ──────────────────────────────────────────────
+// ── Importação de policiais novos (não altera quem já existe) ──
+function ImportarNovos({ setOfficers }) {
+  async function importar(e) {
+    const arquivo = e.target.files[0];
+    e.target.value = "";
+    if (!arquivo) return;
+    try {
+      const lista = JSON.parse(await arquivo.text());
+      const chave = m => String(m||"").replace(/\D/g,"").slice(0,8);
+      setOfficers(atuais => {
+        const existentes = new Set(atuais.flatMap(o=>[chave(o.matricula), chave(o.nomeGuerra)]));
+        const novos = lista.filter(o=>chave(o.matricula) && !existentes.has(chave(o.matricula)));
+        const maior = atuais.reduce((m,o)=>Math.max(m, Number(o.id)||0), 0);
+        return novos.length ? [...atuais, ...novos.map((o,i)=>({...o, id:maior+i+1}))] : atuais;
+      });
+      alert("Importação concluída. Confira os novos nomes no efetivo.");
+    } catch { alert("Arquivo inválido."); }
+  }
+  return (
+    <label style={{display:"inline-block",marginBottom:10,padding:"6px 12px",border:"1px solid #1e3a5f",borderRadius:6,cursor:"pointer",fontSize:12}}>
+      ⬆️ Importar policiais novos
+      <input type="file" accept=".json" onChange={importar} style={{display:"none"}}/>
+    </label>
+  );
+}
+
 function ModEfetivo({ officers, setOfficers, perm, locations, ferias, afastamentos, corregedoria, cursos, vantagens, promocoes, setPromocoes, initialFilter, onFilterConsumed, onOpenFeriasPlan }) {
   const [search, setSearch] = useState("");
   const [fRank, setFRank] = useState("todos");
@@ -1394,6 +1420,7 @@ function ModEfetivo({ officers, setOfficers, perm, locations, ferias, afastament
           <button onClick={()=>setSortByAnt(s=>!s)} style={{padding:"7px 12px",border:`1px solid ${sortByAnt?"#1e3a5f":"#d1d5db"}`,borderRadius:7,fontSize:12,cursor:"pointer",background:sortByAnt?"#1e3a5f":"#fff",color:sortByAnt?"#fff":"#374151",fontWeight:sortByAnt?600:400}}>
             {sortByAnt?"↕ Antiguidade ✓":"↕ Antiguidade"}
           </button>
+          {perm.admin && <ImportarNovos setOfficers={setOfficers}/>}
           {(perm.editarTudo||perm.efetivo) && <Btn onClick={()=>setAdding(true)}>+ Novo policial</Btn>}
         </div>
       </div>
