@@ -780,6 +780,50 @@ function FormPolicial({ initial={}, onSave, onCancel, locations }) {
 // ──────────────────────────────────────────────
 // DETALHE DO POLICIAL
 // ──────────────────────────────────────────────
+// ── Registros da Corregedoria de um policial (elogios e punições) ──────────
+function registrosCorregedoria(officer, elogios, processos, antigos) {
+  const mat = cleanMat(officer.matricula||"");
+  const ehDele = p => p.policialId ? p.policialId===officer.id : (!!mat && cleanMat(p.matricula||"")===mat);
+  const doElogio = (elogios||[])
+    .filter(e=>(e.policiais||[]).some(ehDele))
+    .map(e=>({id:"e"+e.id, data:e.data||"", tipoReg:"elogio", tipo:e.publicadoBoletim?"Publicado em Boletim":"",
+      descricao:e.nota||"", sei:e.sei||"", bgo:""}));
+  const doProcesso = (processos||[])
+    .filter(p=>(p.tipo==="ELOGIO" || PONTOS_PUNICAO[p.solucao]) && (p.investigados||[]).some(ehDele))
+    .map(p=>({id:"p"+p.id, data:p.dataInstauracao||"", tipoReg:p.tipo==="ELOGIO"?"elogio":"punicao",
+      tipo:p.tipo==="ELOGIO"?"":`${p.solucao} (${p.tipo||"IPM"})`, descricao:p.observacoes||"", sei:p.sei||"", bgo:""}));
+  const anteriores = (antigos||[]).filter(c=>c.policialId===officer.id);
+  return [...anteriores, ...doElogio, ...doProcesso].sort((a,b)=>(b.data||"").localeCompare(a.data||""));
+}
+
+function htmlRelatorioCorregedoria(lista, elogios, processos, antigos, promocoes) {
+  const esc = v => String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  const sec = t => `<div style="background:#1e3a5f;color:#fff;padding:6px 12px;font-weight:bold;font-size:12px;margin:14px 0 8px;">${t}</div>`;
+  const tabela = (cols, linhas) => linhas.length
+    ? `<table style="width:100%;border-collapse:collapse;font-size:11px;"><tr>${cols.map(c=>`<th style="border:1px solid #999;padding:4px 6px;text-align:left;">${c}</th>`).join("")}</tr>${linhas.map(l=>`<tr>${l.map(v=>`<td style="border:1px solid #999;padding:4px 6px;">${esc(v)||"-"}</td>`).join("")}</tr>`).join("")}</table>`
+    : `<div style="font-size:11px;font-style:italic;">Nenhum registro.</div>`;
+  const campos = itens => `<table style="width:100%;border-collapse:collapse;font-size:11px;">${itens.map(([k,v])=>`<tr><td style="border:1px solid #999;padding:4px 6px;width:35%;font-weight:bold;">${k}</td><td style="border:1px solid #999;padding:4px 6px;">${esc(v)||"-"}</td></tr>`).join("")}</table>`;
+  const agora = new Date();
+  return lista.map((o,i)=>{
+    const regs = registrosCorregedoria(o, elogios, processos, antigos);
+    const lic = o.licIntParticular?.ativo ? `Sim${o.licIntParticular.dataInicio?" - desde "+fmtDate(o.licIntParticular.dataInicio):""}${o.licIntParticular.bgo?" - "+o.licIntParticular.bgo:""}` : "";
+    const promos = (promocoes||[]).filter(p=>p.policialId===o.id).sort((a,b)=>String(b.data||"").localeCompare(String(a.data||"")));
+    const linhas = tipo => regs.filter(r=>r.tipoReg===tipo).map(r=>[r.data?fmtDate(r.data):"", r.tipo, r.descricao, r.sei, r.bgo]);
+    return `<div style="font-family:Arial,sans-serif;${i?"page-break-before:always;margin-top:32px;":""}">
+      <div style="text-align:center;font-weight:bold;font-size:12px;line-height:1.8;text-transform:uppercase;">
+        Polícia Militar da Bahia<br/>77ª Companhia Independente de Polícia Militar
+        <div style="font-size:14px;border-top:2px solid #000;border-bottom:2px solid #000;padding:6px 0;margin-top:8px;">Relatório da Corregedoria</div>
+      </div>
+      ${sec("1. DADOS PESSOAIS")}${campos([["Nome",o.nome],["G.H.",o.grau],["Matrícula",o.matricula],["E-mail",o.email]])}
+      ${sec("2. DADOS FUNCIONAIS")}${campos([["Antiguidade no grau",o.antiguidade?o.antiguidade+"º":""],["Pelotão",o.pelotao],["Local de trabalho",o.localTrabalho],["Cargo/função",o.cargo],["Data de admissão",o.admissao?fmtDate(o.admissao):""],["Tempo de serviço",o.admissao?calcTS(o.admissao):""],["Situação atual",o.situacao||"Ativo"],["Lic. Interesse Particular",lic],["Penúltima unidade",o.penultimaUnidade],["Última promoção",o.dataUltimaPromocao?fmtDate(o.dataUltimaPromocao):""]])}
+      ${sec("3. HISTÓRICO DE PROMOÇÕES")}${tabela(["Data","Posto/Graduação","BGO"], promos.map(p=>[p.data?fmtDate(p.data):"",p.posto,p.bgo]))}
+      ${sec("4. ELOGIOS")}${tabela(["Data","Situação","Descrição","SEI","BGO"], linhas("elogio"))}
+      ${sec("5. PUNIÇÕES")}${tabela(["Data","Punição","Descrição","SEI","BGO"], linhas("punicao"))}
+      <div style="margin-top:24px;font-size:10px;font-style:italic;text-align:right;">Emitido em ${agora.toLocaleDateString("pt-BR")} às ${agora.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</div>
+    </div>`;
+  }).join("");
+}
+
 function PolicialDetail({ officer, onClose, onEdit, perm, ferias, afastamentos, corregedoria, cursos, vantagens, promocoes, setPromocoes, onOpenPlan }) {
   const [tab, setTab] = useState("pessoal");
   const [relHtml, setRelHtml] = useState("");
@@ -797,7 +841,10 @@ function PolicialDetail({ officer, onClose, onEdit, perm, ferias, afastamentos, 
   // férias: buscar participante dentro de cada planejamento
   const mFerias = (ferias||[]).filter(f=>f.tipo==="planejamento" && (f.participantes||[]).some(p=>p.policialId===id));
   const mAfast = (afastamentos||[]).filter(a=>a.policialId===id);
-  const mCorr = (corregedoria||[]).filter(c=>c.policialId===id);
+  const [corrElogios]   = useSupabaseState("sirh_corr_elogios",   []);
+  const [corrProcessos] = useSupabaseState("sirh_corr_processos", []);
+  const mCorr = registrosCorregedoria(officer, corrElogios, corrProcessos, corregedoria)
+    .filter(c=>c.tipoReg!=="punicao" || perm.admin || perm.corregedoria);
   // cursos: buscar participante dentro de cada curso
   const mCursos = (cursos||[]).filter(c=>(c.participantes||[]).some(p=>p.policialId===id));
   const idade = calcIdade(officer.dataNasc);
@@ -931,7 +978,6 @@ function PolicialDetail({ officer, onClose, onEdit, perm, ferias, afastamentos, 
 
     // --- CORREGEDORIA ---
     html += sec("6. CORREGEDORIA");
-    const mCorr = [...(corregedoria||[]).filter(c=>c.policialId===id)].sort((a,b)=>b.data.localeCompare(a.data));
     html += tbl(["Data","Tipo","Subtipo","Descrição","BGO"],
       mCorr.map(c=>[
         c.data?new Date(c.data+"T12:00:00").toLocaleDateString("pt-BR"):"",
@@ -2911,7 +2957,7 @@ function classifComportamento(policialId, processos) {
   return "Excepcional";
 }
 
-function ModCorregedoria({ officers, corregedoria, setCorregedoria, perm, loggedUser }) {
+function ModCorregedoria({ officers, corregedoria, setCorregedoria, perm, loggedUser, promocoes }) {
   const podeEditar = perm.admin || perm.corregedoria;
 
   // Sub-state: processos, elogios, milae, expedientes
@@ -3294,6 +3340,33 @@ function ModCorregedoria({ officers, corregedoria, setCorregedoria, perm, logged
     );
   }
 
+  // ── ABA RELATÓRIO INDIVIDUAL ──
+  const [selRel, setSelRel] = useState([]);
+  const [relCorr, setRelCorr] = useState("");
+  function AbaRelatorio() {
+    return (
+      <div>
+        {relCorr && <RelModal html={relCorr} onClose={()=>setRelCorr("")}/>}
+        <p style={{fontSize:12,color:"#6b7280"}}>Escolha um ou mais policiais.</p>
+        <BuscaPolicial officers={officers} excluirIds={selRel} onSelect={o=>setSelRel(ids=>[...ids,o.id])}/>
+        <div style={{margin:"8px 0",display:"flex",flexDirection:"column",gap:4}}>
+          {selRel.map(id=>{
+            const o = officers.find(x=>x.id===id);
+            if (!o) return null;
+            return (
+              <div key={id} style={{display:"flex",gap:8,padding:"6px 10px",background:"#f0f4ff",borderRadius:6,fontSize:12}}>
+                <span style={{flex:1}}>{o.grau} {o.nome}</span>
+                <button onClick={()=>setSelRel(ids=>ids.filter(x=>x!==id))} style={{background:"none",border:"none",color:"#dc2626",cursor:"pointer"}}>✕</button>
+              </div>
+            );
+          })}
+        </div>
+        {selRel.length>0 && <Btn onClick={()=>setRelCorr(htmlRelatorioCorregedoria(
+          selRel.map(id=>officers.find(x=>x.id===id)).filter(Boolean), elogios, processos, corregedoria, promocoes))}>📄 Gerar relatório</Btn>}
+      </div>
+    );
+  }
+
   // ── ABA ELOGIOS ────────────────────────────────────────────────────────────
   function AbaElogios() {
     const [modal, setModal] = useState(false);
@@ -3562,6 +3635,7 @@ function ModCorregedoria({ officers, corregedoria, setCorregedoria, perm, logged
           {id:"elogios",    label:"🏅 Elogios"},
           {id:"milae",      label:"🛡️ MILAE"},
           {id:"expedientes",label:"📋 Expedientes"},
+          ...(podeEditar ? [{id:"relatorio",label:"📄 Relatório individual"}] : []),
         ].map(a=>(
           <button key={a.id} onClick={()=>setAba(a.id)}
             style={{padding:"10px 18px",border:"none",background:"none",cursor:"pointer",fontSize:13,
@@ -3576,6 +3650,7 @@ function ModCorregedoria({ officers, corregedoria, setCorregedoria, perm, logged
       {aba==="elogios"     && <AbaElogios/>}
       {aba==="milae"       && <AbaMilae/>}
       {aba==="expedientes" && <AbaExpedientes/>}
+      {aba==="relatorio" && podeEditar && <AbaRelatorio/>}
     </div>
   );
 }
@@ -4232,655 +4307,6 @@ function RelModal({ html, onClose }) {
 }
 
 // ──────────────────────────────────────────────
-// MÓDULO ESCALAS (Ordinária + Extras)
-// ──────────────────────────────────────────────
-// ──────────────────────────────────────────────
-// MÓDULO ESCALAS (Ordinária + Extras)
-// ──────────────────────────────────────────────
-
-// Constantes fora de qualquer componente
-const ESC_LEG_HORAS = {
-  "A1":{d:8,n:0},"A11":{d:0,n:8},"A12":{d:0,n:12},"A13":{d:0,n:10},"A4":{d:4,n:0},
-  "B1":{d:8,n:0},"B2":{d:8,n:0},
-  "C1":{d:8,n:0},"C11":{d:0,n:8},"C3":{d:0,n:0},"C4":{d:4,n:0},
-  "C8":{d:8,n:0},"C9":{d:0,n:8},"C14":{d:0,n:14},
-  "F5":{d:5,n:5},"F":{d:0,n:0},
-};
-const ESC_LEG_CORES = {
-  "A1":"#dbeafe","A11":"#ede9fe","A12":"#f3e8ff","A13":"#faf5ff","A4":"#e0f2fe",
-  "B1":"#d1fae5","B2":"#a7f3d0",
-  "C1":"#fef3c7","C11":"#fde68a","C3":"#f3f4f6","C4":"#e0f2fe",
-  "C8":"#fed7aa","C9":"#fdba74","C14":"#c4b5fd",
-  "F5":"#dcfce7","F":"#f3f4f6",
-};
-const ESC_LEGENDAS = ["A1","A11","A4","A12","A13","B1","B2","C1","C11","C4","C8","C9","C14","F5","F"];
-const ESC_DS = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
-const ESC_MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-const ESC_TDC = {padding:"0 1px",border:"1px solid #e5e7eb",minWidth:26,maxWidth:26,height:22,verticalAlign:"middle",textAlign:"center"};
-const ESC_THC = {padding:"2px 1px",border:"1px solid #e5e7eb",minWidth:26,maxWidth:26,height:18,textAlign:"center",fontSize:9,background:"#f9fafb",fontWeight:600};
-
-// CellPicker é um componente puro fora de ModEscalas
-function EscCellPicker({ secId, pid, dia, leg, afTipo, primDia, onEdit }) {
-  const wd = ESC_DS[(primDia + dia - 1) % 7];
-  const isWkd = wd === "Sáb" || wd === "Dom";
-  if (afTipo) {
-    return (
-      <td style={{...ESC_TDC, background:"#fee2e2", cursor:"default"}}>
-        <span style={{fontSize:7,color:"#991b1b",fontWeight:700}}>{afTipo}</span>
-      </td>
-    );
-  }
-  const bg = leg ? (ESC_LEG_CORES[leg]||"#f0fdf4") : (isWkd ? "#f1f0ef" : "#fff");
-  return (
-    <td style={{...ESC_TDC, background:bg, cursor:"pointer"}}
-      onClick={()=>onEdit({secId,pid,dia,leg})}>
-      <span style={{fontSize:9,fontWeight:leg?700:400,color:leg?"#1e3a5f":"#d1d5db"}}>
-        {leg||"·"}
-      </span>
-    </td>
-  );
-}
-
-function ModEscalas({ officers, afastamentos, loggedUser }) {
-  const hj = new Date();
-  const [mes, setMes] = useState(hj.getMonth()+1);
-  const [ano, setAno] = useState(hj.getFullYear());
-  const [aba, setAba] = useState("ord");
-  const [escalas, setEscalas] = useSupabaseState("sirh_escalas_ord_v1", []);
-  const [extrasEsc, setExtrasEsc] = useSupabaseState("sirh_escalas_ext_v1", []);
-  const [editCell, setEditCell] = useState(null);
-  const [modalSec, setModalSec] = useState(false);
-  const [formSec, setFormSec] = useState({nome:"",cor:"#1e3a5f"});
-  const [modalMbr, setModalMbr] = useState(null);
-  const [buscaMbr, setBuscaMbr] = useState("");
-  const [confirmDel, setConfirmDel] = useState(null);
-  const [modalNovaExtra, setModalNovaExtra] = useState(false);
-  const [formExtra, setFormExtra] = useState({nome:"",sigla:"",tipo:"HE"});
-  const [extraVer, setExtraVer] = useState(null);
-  const [modalDia, setModalDia] = useState(null);
-  const [formDia, setFormDia] = useState({dia:"",hi:"18:00",hf:"06:00"});
-  const [modalMbrExtra, setModalMbrExtra] = useState(null);
-  const [buscaExtra, setBuscaExtra] = useState("");
-
-  const nDias = new Date(ano, mes, 0).getDate();
-  const primDia = new Date(ano, mes-1, 1).getDay();
-  const dias = Array.from({length:nDias},(_,i)=>i+1);
-
-  const escAtual = useMemo(()=>escalas.find(e=>e.mes===mes&&e.ano===ano)||null,[escalas,mes,ano]);
-  const extrasAtual = useMemo(()=>extrasEsc.filter(e=>e.mes===mes&&e.ano===ano),[extrasEsc,mes,ano]);
-
-  const getO = useCallback(id=>officers.find(o=>o.id===Number(id)),[officers]);
-
-  function getAfTipo(pid,dia) {
-    const ds=`${ano}-${String(mes).padStart(2,"0")}-${String(dia).padStart(2,"0")}`;
-    const af=afastamentos.find(a=>
-      Number(a.policialId)===Number(pid)&&!a.concluido&&
-      (a.dataInicio||"0000")<=ds&&(a.dataFim||a.novaInspDia||"9999")>=ds
-    );
-    if(!af) return null;
-    const map={"Junta Médica":"JMS","Atestado":"AT","Licença Maternidade":"LM",
-               "Licença Paternidade":"LP","Licença Prêmio":"LP","Núpcias":"NÚP","Luto":"LUT"};
-    return map[af.tipo]||"AF";
-  }
-
-  function getOrCreate(){
-    if(escAtual) return escAtual;
-    const nova={id:Date.now(),mes,ano,secoes:[]};
-    setEscalas(prev=>[...prev,nova]);
-    return nova;
-  }
-  function updEsc(esc){setEscalas(prev=>prev.map(e=>e.id===esc.id?esc:e));}
-
-  function addSec(){
-    if(!formSec.nome.trim()){alert("Nome obrigatório.");return;}
-    const esc=getOrCreate();
-    const upd={...esc,secoes:[...(esc.secoes||[]),{id:Date.now(),nome:formSec.nome.trim(),cor:formSec.cor,membros:[]}]};
-    updEsc(upd); setModalSec(false); setFormSec({nome:"",cor:"#1e3a5f"});
-  }
-  function delSec(secId){
-    if(!escAtual)return;
-    updEsc({...escAtual,secoes:(escAtual.secoes||[]).filter(s=>s.id!==secId)});
-  }
-  function addMbr(secId,pid,funcao){
-    if(!escAtual)return;
-    const upd={...escAtual,secoes:escAtual.secoes.map(s=>
-      s.id!==secId?s:{...s,membros:[...(s.membros||[]),{id:Date.now(),policialId:Number(pid),funcao,celulas:{}}]}
-    )};
-    updEsc(upd);
-  }
-  function delMbr(secId,mbrId){
-    if(!escAtual)return;
-    updEsc({...escAtual,secoes:escAtual.secoes.map(s=>
-      s.id!==secId?s:{...s,membros:(s.membros||[]).filter(m=>m.id!==mbrId)}
-    )});
-  }
-  function setCel(secId,pid,dia,leg){
-    if(!escAtual)return;
-    updEsc({...escAtual,secoes:escAtual.secoes.map(s=>
-      s.id!==secId?s:{...s,membros:s.membros.map(m=>{
-        if(m.policialId!==Number(pid))return m;
-        const cel={...(m.celulas||{})};
-        if(leg)cel[dia]=leg; else delete cel[dia];
-        return {...m,celulas:cel};
-      })}
-    )});
-  }
-  function calcH(celulas,pid){
-    let d=0,n=0;
-    dias.forEach(dia=>{
-      if(getAfTipo(pid,dia))return;
-      const leg=(celulas||{})[dia];
-      if(leg&&ESC_LEG_HORAS[leg]){d+=ESC_LEG_HORAS[leg].d;n+=ESC_LEG_HORAS[leg].n;}
-    });
-    return{d,n,soma:d+n};
-  }
-
-  // Extras
-  function addExtra(){
-    if(!formExtra.nome.trim()||!formExtra.sigla.trim()){alert("Nome e sigla obrigatórios.");return;}
-    setExtrasEsc(prev=>[...prev,{id:Date.now(),mes,ano,...formExtra,dias:[]}]);
-    setModalNovaExtra(false); setFormExtra({nome:"",sigla:"",tipo:"HE"});
-  }
-  function delExtra(id){setExtrasEsc(prev=>prev.filter(e=>e.id!==id));if(extraVer===id)setExtraVer(null);}
-  function addDiaExtra(extraId){
-    if(!formDia.dia){alert("Dia obrigatório.");return;}
-    const hi=formDia.hi||"00:00",hf=formDia.hf||"00:00";
-    const diff=(h1,h2)=>{const[a,b]=h1.split(":").map(Number),[c,d]=h2.split(":").map(Number);let x=(c*60+d)-(a*60+b);if(x<0)x+=1440;return x/60;};
-    const horas=diff(hi,hf);
-    setExtrasEsc(prev=>prev.map(e=>{
-      if(e.id!==extraId)return e;
-      if((e.dias||[]).some(d=>d.dia===Number(formDia.dia))){alert("Dia já existe.");return e;}
-      return{...e,dias:[...(e.dias||[]),{dia:Number(formDia.dia),hi,hf,horas,membros:[]}]};
-    }));
-    setModalDia(null); setFormDia({dia:"",hi:"18:00",hf:"06:00"});
-  }
-  function delDiaExtra(extraId,dia){
-    setExtrasEsc(prev=>prev.map(e=>e.id!==extraId?e:{...e,dias:(e.dias||[]).filter(d=>d.dia!==dia)}));
-  }
-  function addMbrExtra(extraId,diaNum,pid){
-    setExtrasEsc(prev=>prev.map(e=>{
-      if(e.id!==extraId)return e;
-      return{...e,dias:(e.dias||[]).map(d=>{
-        if(d.dia!==diaNum)return d;
-        if((d.membros||[]).some(m=>m.policialId===Number(pid)))return d;
-        return{...d,membros:[...(d.membros||[]),{policialId:Number(pid)}]};
-      })};
-    }));
-  }
-  function delMbrExtra(extraId,dia,pid){
-    setExtrasEsc(prev=>prev.map(e=>e.id!==extraId?e:{...e,dias:(e.dias||[]).map(d=>
-      d.dia!==dia?d:{...d,membros:(d.membros||[]).filter(m=>m.policialId!==Number(pid))}
-    )}));
-  }
-
-  // ── RENDER ──────────────────────────────────────────────────────────
-  return (
-    <div>
-      {confirmDel && <Confirm msg={confirmDel.msg} onYes={()=>{confirmDel.action();setConfirmDel(null);}} onNo={()=>setConfirmDel(null)}/>}
-
-      {/* Cell picker modal */}
-      {editCell && (
-        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:3000,display:"flex",alignItems:"center",justifyContent:"center"}}
-          onClick={e=>{if(e.target===e.currentTarget)setEditCell(null);}}>
-          <div style={{background:"#fff",borderRadius:12,padding:16,maxWidth:300,width:"100%",boxShadow:"0 8px 32px rgba(0,0,0,0.2)"}}>
-            <div style={{fontWeight:600,marginBottom:10,fontSize:13}}>
-              Dia {editCell.dia}/{mes} — {getO(editCell.pid)?.nome?.split(" ").slice(-2).join(" ")||"?"}
-            </div>
-            <div style={{display:"grid",gridTemplateColumns:"repeat(5,1fr)",gap:4,marginBottom:12}}>
-              {ESC_LEGENDAS.map(l=>(
-                <button key={l} onClick={()=>{setCel(editCell.secId,editCell.pid,editCell.dia,l);setEditCell(null);}}
-                  style={{padding:"6px 0",border:`2px solid ${editCell.leg===l?"#1e3a5f":"#e5e7eb"}`,borderRadius:6,
-                    background:editCell.leg===l?"#1e3a5f":ESC_LEG_CORES[l]||"#f9fafb",
-                    color:editCell.leg===l?"#fff":"#1e3a5f",fontWeight:700,fontSize:11,cursor:"pointer"}}>
-                  {l}
-                </button>
-              ))}
-            </div>
-            <div style={{display:"flex",gap:8}}>
-              <button onClick={()=>{setCel(editCell.secId,editCell.pid,editCell.dia,null);setEditCell(null);}}
-                style={{flex:1,padding:7,background:"#fee2e2",border:"none",borderRadius:6,color:"#991b1b",fontWeight:600,fontSize:12,cursor:"pointer"}}>
-                ✕ Limpar
-              </button>
-              <button onClick={()=>setEditCell(null)}
-                style={{flex:1,padding:7,background:"#f3f4f6",border:"none",borderRadius:6,fontWeight:600,fontSize:12,cursor:"pointer"}}>
-                Fechar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add section modal */}
-      {modalSec && (
-        <Modal title="Nova seção / grupo" onClose={()=>setModalSec(false)}>
-          <Input label="Nome (ex: 1º PELOTÃO — CENTRO)" value={formSec.nome} onChange={e=>setFormSec(f=>({...f,nome:e.target.value}))}/>
-          <div style={{marginBottom:12}}>
-            <label style={{fontSize:12,color:"#374151",fontWeight:500,display:"block",marginBottom:6}}>Cor do cabeçalho</label>
-            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-              {["#1e3a5f","#1f4e78","#065f46","#7c3aed","#9d174d","#92400e","#374151","#b91c1c"].map(c=>(
-                <button key={c} onClick={()=>setFormSec(f=>({...f,cor:c}))}
-                  style={{width:28,height:28,background:c,borderRadius:6,cursor:"pointer",
-                    border:formSec.cor===c?"3px solid #fff":"3px solid transparent",
-                    outline:formSec.cor===c?"2px solid #1e3a5f":"none"}}/>
-              ))}
-            </div>
-          </div>
-          <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
-            <Btn variant="secondary" onClick={()=>setModalSec(false)}>Cancelar</Btn>
-            <Btn onClick={addSec}>✔ Criar seção</Btn>
-          </div>
-        </Modal>
-      )}
-
-      {/* Add member modal */}
-      {modalMbr!==null && (
-        <Modal title="Adicionar policial à seção" onClose={()=>{setModalMbr(null);setBuscaMbr("");}}>
-          <Input label="Buscar" value={buscaMbr} onChange={e=>setBuscaMbr(e.target.value)} placeholder="Nome ou matrícula"/>
-          <div style={{maxHeight:"40vh",overflowY:"auto",display:"flex",flexDirection:"column",gap:4,marginBottom:12}}>
-            {officers.filter(o=>{
-              const q=buscaMbr.toLowerCase();
-              return (o.situacao||"Ativo")!=="Transferido"&&(!q||o.nome.toLowerCase().includes(q)||String(o.matricula).includes(q));
-            }).slice(0,30).map(o=>{
-              const secMembros=escAtual?.secoes?.find(s=>s.id===modalMbr)?.membros||[];
-              const jaEsta=secMembros.some(m=>m.policialId===o.id);
-              return (
-                <button key={o.id} disabled={jaEsta} onClick={()=>{
-                  const fn=prompt(`Função de ${o.nome.split(" ").slice(-2).join(" ")} nessa seção:`,"PATRULHEIRO")||"PATRULHEIRO";
-                  addMbr(modalMbr,o.id,fn);
-                }}
-                style={{textAlign:"left",padding:"8px 12px",border:"1px solid #e5e7eb",borderRadius:8,
-                  background:jaEsta?"#f3f4f6":"#fff",cursor:jaEsta?"not-allowed":"pointer",opacity:jaEsta?0.5:1}}>
-                  <span style={{fontSize:12,fontWeight:600}}>{o.grau} {o.nome}</span>
-                  <span style={{fontSize:10,color:"#6b7280",marginLeft:8}}>{o.matricula}</span>
-                  {jaEsta&&<span style={{fontSize:10,color:"#059669",marginLeft:8}}>✓ já adicionado</span>}
-                </button>
-              );
-            })}
-          </div>
-          <Btn variant="secondary" onClick={()=>{setModalMbr(null);setBuscaMbr("");}}>Fechar</Btn>
-        </Modal>
-      )}
-
-      {/* Nova extra modal */}
-      {modalNovaExtra && (
-        <Modal title="Nova escala extra" onClose={()=>setModalNovaExtra(false)}>
-          <Input label="Nome" value={formExtra.nome} onChange={e=>setFormExtra(f=>({...f,nome:e.target.value}))} placeholder="Ex: OPERAÇÃO CARNAVAL"/>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-            <Input label="Sigla (até 3)" value={formExtra.sigla} onChange={e=>setFormExtra(f=>({...f,sigla:e.target.value.toUpperCase().slice(0,3)}))} placeholder="EXT"/>
-            <div>
-              <label style={{fontSize:12,color:"#374151",fontWeight:500,display:"block",marginBottom:4}}>Tipo</label>
-              <select value={formExtra.tipo} onChange={e=>setFormExtra(f=>({...f,tipo:e.target.value}))}
-                style={{width:"100%",padding:"8px 10px",border:"1px solid #d1d5db",borderRadius:7,fontSize:13}}>
-                <option value="HE">HE (Hora Extra)</option>
-                <option value="VD">VD (Voluntário de Dia)</option>
-              </select>
-            </div>
-          </div>
-          <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
-            <Btn variant="secondary" onClick={()=>setModalNovaExtra(false)}>Cancelar</Btn>
-            <Btn onClick={addExtra}>✔ Criar</Btn>
-          </div>
-        </Modal>
-      )}
-
-      {/* Add dia extra modal */}
-      {modalDia!==null && (
-        <Modal title="Adicionar dia à extra" onClose={()=>setModalDia(null)}>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
-            <Input label="Dia" type="number" min={1} max={nDias} value={formDia.dia} onChange={e=>setFormDia(f=>({...f,dia:e.target.value}))}/>
-            <Input label="Hora início" type="time" value={formDia.hi} onChange={e=>setFormDia(f=>({...f,hi:e.target.value}))}/>
-            <Input label="Hora fim" type="time" value={formDia.hf} onChange={e=>setFormDia(f=>({...f,hf:e.target.value}))}/>
-          </div>
-          <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
-            <Btn variant="secondary" onClick={()=>setModalDia(null)}>Cancelar</Btn>
-            <Btn onClick={()=>addDiaExtra(modalDia)}>+ Adicionar</Btn>
-          </div>
-        </Modal>
-      )}
-
-      {/* Add membro extra modal */}
-      {modalMbrExtra!==null && (
-        <Modal title="Adicionar policial ao dia" onClose={()=>{setModalMbrExtra(null);setBuscaExtra("");}}>
-          <Input label="Buscar" value={buscaExtra} onChange={e=>setBuscaExtra(e.target.value)} placeholder="Nome ou matrícula"/>
-          <div style={{maxHeight:"40vh",overflowY:"auto",display:"flex",flexDirection:"column",gap:4,marginBottom:12}}>
-            {officers.filter(o=>{
-              const q=buscaExtra.toLowerCase();
-              return (o.situacao||"Ativo")!=="Transferido"&&(!q||o.nome.toLowerCase().includes(q)||String(o.matricula).includes(q));
-            }).slice(0,30).map(o=>{
-              const extra=extrasAtual.find(e=>e.id===modalMbrExtra.extraId);
-              const diaObj=extra?.dias?.find(d=>d.dia===modalMbrExtra.dia);
-              const jaEsta=(diaObj?.membros||[]).some(m=>m.policialId===o.id);
-              return (
-                <button key={o.id} disabled={jaEsta} onClick={()=>addMbrExtra(modalMbrExtra.extraId,modalMbrExtra.dia,o.id)}
-                  style={{textAlign:"left",padding:"8px 12px",border:"1px solid #e5e7eb",borderRadius:8,
-                    background:jaEsta?"#f3f4f6":"#fff",cursor:jaEsta?"not-allowed":"pointer",opacity:jaEsta?0.5:1}}>
-                  <span style={{fontSize:12,fontWeight:600}}>{o.grau} {o.nome}</span>
-                  {jaEsta&&<span style={{fontSize:10,color:"#059669",marginLeft:8}}>✓ escalado</span>}
-                </button>
-              );
-            })}
-          </div>
-          <Btn variant="secondary" onClick={()=>{setModalMbrExtra(null);setBuscaExtra("");}}>Fechar</Btn>
-        </Modal>
-      )}
-
-      {/* ── HEADER ── */}
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16,flexWrap:"wrap",gap:8}}>
-        <div>
-          <h2 style={{margin:0,fontSize:18,fontWeight:700,color:"#1e3a5f"}}>📋 Escalas</h2>
-          <p style={{margin:"2px 0 0",fontSize:12,color:"#6b7280"}}>Ordinária e extras — todos os pelotões</p>
-        </div>
-        <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
-          <select value={mes} onChange={e=>setMes(Number(e.target.value))}
-            style={{padding:"6px 10px",border:"1px solid #d1d5db",borderRadius:7,fontSize:13}}>
-            {ESC_MESES.map((m,i)=><option key={i+1} value={i+1}>{m}</option>)}
-          </select>
-          <select value={ano} onChange={e=>setAno(Number(e.target.value))}
-            style={{padding:"6px 10px",border:"1px solid #d1d5db",borderRadius:7,fontSize:13}}>
-            {[2025,2026,2027].map(a=><option key={a} value={a}>{a}</option>)}
-          </select>
-          <div style={{display:"flex",border:"1px solid #d1d5db",borderRadius:7,overflow:"hidden"}}>
-            {[{id:"ord",l:"📋 Ordinária"},{id:"ext",l:"⚡ Extras"}].map(t=>(
-              <button key={t.id} onClick={()=>setAba(t.id)}
-                style={{padding:"6px 14px",border:"none",background:aba===t.id?"#1e3a5f":"#fff",
-                  color:aba===t.id?"#fff":"#374151",fontWeight:aba===t.id?600:400,cursor:"pointer",fontSize:12}}>
-                {t.l}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* ══ ORDINÁRIA ══ */}
-      {aba==="ord" && (
-        <div>
-          {escAtual && (()=>{
-            const todos=[];
-            (escAtual.secoes||[]).forEach(s=>(s.membros||[]).forEach(m=>{
-              const h=calcH(m.celulas,m.policialId);
-              if(h.soma>0)todos.push(h);
-            }));
-            if(!todos.length) return null;
-            const tD=todos.reduce((a,x)=>a+x.d,0), tN=todos.reduce((a,x)=>a+x.n,0);
-            return (
-              <div style={{background:"#f0f4ff",borderRadius:8,padding:"8px 14px",marginBottom:14,display:"flex",gap:16,fontSize:12,flexWrap:"wrap"}}>
-                <span>👥 {todos.length} policiais com horas lançadas</span>
-                <span>☀️ {tD}h diurnas</span>
-                <span>🌙 {tN}h noturnas</span>
-                <span style={{fontWeight:700}}>⏱ Total: {tD+tN}h</span>
-              </div>
-            );
-          })()}
-
-          <div style={{display:"flex",justifyContent:"flex-end",marginBottom:12}}>
-            <Btn small onClick={()=>setModalSec(true)}>+ Nova seção</Btn>
-          </div>
-
-          {(!escAtual||(escAtual.secoes||[]).length===0) && (
-            <div style={{textAlign:"center",padding:"40px 20px",background:"#f9fafb",borderRadius:10,color:"#9ca3af",fontSize:13}}>
-              Nenhuma seção criada. Clique em <strong>+ Nova seção</strong> para começar.<br/>
-              Exemplos: <em>COMANDO, 1º PELOTÃO — CENTRO, BCS — SETOR 1</em>
-            </div>
-          )}
-
-          {(escAtual?.secoes||[]).map(sec=>(
-            <div key={sec.id} style={{marginBottom:20,borderRadius:10,overflow:"hidden",border:"1px solid #e5e7eb"}}>
-              <div style={{background:sec.cor||"#1e3a5f",padding:"10px 14px",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
-                <span style={{color:"#fff",fontWeight:700,fontSize:14}}>{sec.nome}</span>
-                <div style={{display:"flex",gap:6}}>
-                  <button onClick={()=>{setModalMbr(sec.id);setBuscaMbr("");}}
-                    style={{background:"rgba(255,255,255,0.2)",border:"none",color:"#fff",borderRadius:5,padding:"3px 10px",fontSize:11,cursor:"pointer",fontWeight:600}}>
-                    + Policial
-                  </button>
-                  <button onClick={()=>setConfirmDel({msg:`Excluir seção "${sec.nome}"?`,action:()=>delSec(sec.id)})}
-                    style={{background:"rgba(220,38,38,0.5)",border:"none",color:"#fff",borderRadius:5,padding:"3px 8px",fontSize:11,cursor:"pointer"}}>🗑</button>
-                </div>
-              </div>
-
-              {(sec.membros||[]).length===0 && (
-                <div style={{padding:16,textAlign:"center",color:"#9ca3af",fontSize:12,background:"#fafafa"}}>
-                  Nenhum policial. Clique em + Policial para adicionar.
-                </div>
-              )}
-
-              {(sec.membros||[]).length>0 && (
-                <div style={{overflowX:"auto"}}>
-                  <table style={{borderCollapse:"collapse",tableLayout:"fixed",width:"max-content"}}>
-                    <colgroup>
-                      <col style={{width:100}}/><col style={{width:170}}/>
-                      {dias.map(d=><col key={d} style={{width:26}}/>)}
-                      <col style={{width:30}}/><col style={{width:28}}/><col style={{width:30}}/>
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        <th style={{...ESC_THC,textAlign:"left",paddingLeft:6,width:100}}>FUNÇÃO</th>
-                        <th style={{...ESC_THC,textAlign:"left",paddingLeft:6,width:170}}>NOME</th>
-                        {dias.map(d=>{
-                          const wd=ESC_DS[(primDia+d-1)%7];
-                          const wk=wd==="Sáb"||wd==="Dom";
-                          return <th key={d} style={{...ESC_THC,background:wk?"#ffe4e6":"#f9fafb",color:wk?"#9f1239":"#374151"}}>{d}</th>;
-                        })}
-                        <th style={{...ESC_THC,background:"#dbeafe",width:30}}>D</th>
-                        <th style={{...ESC_THC,background:"#ede9fe",width:28}}>N</th>
-                        <th style={{...ESC_THC,background:"#dcfce7",width:30}}>Σ</th>
-                      </tr>
-                      <tr>
-                        <th style={{...ESC_THC,background:"#f1f5f9"}}></th>
-                        <th style={{...ESC_THC,background:"#f1f5f9"}}></th>
-                        {dias.map(d=>{
-                          const wd=ESC_DS[(primDia+d-1)%7];
-                          const wk=wd==="Sáb"||wd==="Dom";
-                          return <th key={d} style={{...ESC_THC,background:wk?"#ffe4e6":"#f1f5f9",color:wk?"#9f1239":"#6b7280",fontSize:8}}>{wd.slice(0,2)}</th>;
-                        })}
-                        <th style={{...ESC_THC,background:"#dbeafe"}}></th>
-                        <th style={{...ESC_THC,background:"#ede9fe"}}></th>
-                        <th style={{...ESC_THC,background:"#dcfce7"}}></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(sec.membros||[]).map(m=>{
-                        const o=getO(m.policialId);
-                        const h=calcH(m.celulas,m.policialId);
-                        const nomeAbrev=o?o.grau+" "+o.nome.split(" ").slice(-2).join(" "):"?";
-                        return (
-                          <tr key={m.id}>
-                            <td style={{...ESC_TDC,textAlign:"left",paddingLeft:4,fontSize:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}
-                              title={m.funcao}>{m.funcao}</td>
-                            <td style={{...ESC_TDC,textAlign:"left",paddingLeft:4,paddingRight:4,fontSize:8,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
-                              <span onClick={()=>setConfirmDel({msg:`Remover ${o?.nome||"?"}?`,action:()=>delMbr(sec.id,m.id)})}
-                                style={{color:"#dc2626",cursor:"pointer",marginRight:4,fontSize:10}}>✕</span>
-                              <span title={o?o.nome+"\n"+o.grau:"?"}>{nomeAbrev}</span>
-                            </td>
-                            {dias.map(d=>(
-                              <EscCellPicker key={d} secId={sec.id} pid={m.policialId} dia={d}
-                                leg={(m.celulas||{})[d]} afTipo={getAfTipo(m.policialId,d)}
-                                primDia={primDia} onEdit={setEditCell}/>
-                            ))}
-                            <td style={{...ESC_TDC,background:"#eff6ff",fontWeight:700,fontSize:9,color:"#1d4ed8"}}>{h.d||""}</td>
-                            <td style={{...ESC_TDC,background:"#f5f3ff",fontWeight:700,fontSize:9,color:"#6d28d9"}}>{h.n||""}</td>
-                            <td style={{...ESC_TDC,background:"#f0fdf4",fontWeight:700,fontSize:9,color:"#15803d"}}>{h.soma||""}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ══ EXTRAS ══ */}
-      {aba==="ext" && (
-        <div>
-          <div style={{display:"flex",justifyContent:"flex-end",marginBottom:12}}>
-            <Btn small onClick={()=>setModalNovaExtra(true)}>+ Nova extra</Btn>
-          </div>
-
-          {extrasAtual.length===0 && (
-            <div style={{textAlign:"center",padding:"40px 20px",background:"#f9fafb",borderRadius:10,color:"#9ca3af",fontSize:13}}>
-              Nenhuma escala extra em {ESC_MESES[mes-1]}/{ano}.<br/>Clique em <strong>+ Nova extra</strong> para criar.
-            </div>
-          )}
-
-          <div style={{display:"flex",flexDirection:"column",gap:12}}>
-            {extrasAtual.map(ex=>{
-              const isOpen=extraVer===ex.id;
-              const pidCount=new Set((ex.dias||[]).flatMap(d=>(d.membros||[]).map(m=>m.policialId))).size;
-              return (
-                <div key={ex.id} style={{border:"1px solid #e5e7eb",borderRadius:10,overflow:"hidden"}}>
-                  <div style={{background:"linear-gradient(135deg,#1e3a5f,#2d5986)",padding:"10px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",cursor:"pointer"}}
-                    onClick={()=>setExtraVer(isOpen?null:ex.id)}>
-                    <div style={{display:"flex",alignItems:"center",gap:8}}>
-                      <span style={{color:"#fff",fontWeight:700,fontSize:14}}>{ex.nome}</span>
-                      <span style={{background:"rgba(255,255,255,0.2)",color:"#fff",borderRadius:4,padding:"1px 6px",fontSize:10,fontWeight:700}}>{ex.sigla}</span>
-                      <span style={{color:"rgba(255,255,255,0.7)",fontSize:11}}>{ex.tipo}</span>
-                    </div>
-                    <div style={{display:"flex",gap:6,alignItems:"center"}}>
-                      <span style={{color:"rgba(255,255,255,0.7)",fontSize:11}}>{(ex.dias||[]).length} dia(s) · {pidCount} pol.</span>
-                      <span style={{color:"#fff",fontSize:12}}>{isOpen?"▲":"▼"}</span>
-                      <button onClick={e=>{e.stopPropagation();setConfirmDel({msg:`Excluir extra "${ex.nome}"?`,action:()=>delExtra(ex.id)});}}
-                        style={{background:"rgba(220,38,38,0.5)",border:"none",color:"#fff",borderRadius:5,padding:"3px 8px",fontSize:11,cursor:"pointer"}}>🗑</button>
-                    </div>
-                  </div>
-
-                  {isOpen && (
-                    <div style={{padding:14}}>
-                      <button onClick={()=>setModalDia(ex.id)}
-                        style={{background:"#1e3a5f",color:"#fff",border:"none",borderRadius:6,padding:"6px 14px",fontSize:12,cursor:"pointer",fontWeight:600,marginBottom:12}}>
-                        + Adicionar dia
-                      </button>
-
-                      {(ex.dias||[]).length===0 && (
-                        <div style={{color:"#9ca3af",fontSize:12,textAlign:"center",padding:16}}>Nenhum dia cadastrado.</div>
-                      )}
-
-                      {[...(ex.dias||[])].sort((a,b)=>a.dia-b.dia).map(d=>{
-                        const wd=ESC_DS[(primDia+d.dia-1)%7];
-                        return (
-                          <div key={d.dia} style={{border:"1px solid #e5e7eb",borderRadius:8,padding:10,marginBottom:8,background:"#f9fafb"}}>
-                            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:6}}>
-                              <div style={{display:"flex",alignItems:"center",gap:8}}>
-                                <span style={{fontWeight:700,fontSize:13,color:"#1e3a5f"}}>Dia {d.dia} ({wd})</span>
-                                <span style={{fontSize:11,color:"#6b7280"}}>{d.hi}–{d.hf}</span>
-                                <span style={{background:"#dbeafe",color:"#1d4ed8",borderRadius:4,padding:"1px 6px",fontSize:10,fontWeight:700}}>{(d.horas||0).toFixed(1)}h</span>
-                              </div>
-                              <div style={{display:"flex",gap:4}}>
-                                <button onClick={()=>{setModalMbrExtra({extraId:ex.id,dia:d.dia});setBuscaExtra("");}}
-                                  style={{background:"#1e3a5f",border:"none",color:"#fff",borderRadius:5,padding:"3px 10px",fontSize:11,cursor:"pointer"}}>+ Policial</button>
-                                <button onClick={()=>delDiaExtra(ex.id,d.dia)}
-                                  style={{background:"#fee2e2",border:"none",color:"#991b1b",borderRadius:5,padding:"3px 8px",fontSize:11,cursor:"pointer"}}>✕</button>
-                              </div>
-                            </div>
-                            {(d.membros||[]).length===0 && <div style={{color:"#9ca3af",fontSize:11}}>Nenhum policial neste dia.</div>}
-                            <div style={{display:"flex",flexWrap:"wrap",gap:4}}>
-                              {[...(d.membros||[])].sort((a,b)=>rankSort(getO(a.policialId)||{},getO(b.policialId)||{})).map(m=>{
-                                const o=getO(m.policialId);
-                                return (
-                                  <div key={m.policialId} style={{background:"#fff",border:"1px solid #e5e7eb",borderRadius:6,padding:"3px 8px",fontSize:11,display:"flex",alignItems:"center",gap:4}}>
-                                    <span>{o?o.grau+" "+o.nome.split(" ").slice(-2).join(" "):"?"}</span>
-                                    <button onClick={()=>delMbrExtra(ex.id,d.dia,m.policialId)}
-                                      style={{background:"none",border:"none",color:"#dc2626",cursor:"pointer",fontSize:11,padding:0}}>✕</button>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {/* Relação de horas por policial desta extra */}
-                      {(()=>{
-                        const pids=new Set((ex.dias||[]).flatMap(d=>(d.membros||[]).map(m=>m.policialId)));
-                        if(!pids.size) return null;
-                        return (
-                          <div style={{marginTop:12,borderTop:"1px solid #e5e7eb",paddingTop:12}}>
-                            <div style={{fontSize:12,fontWeight:600,color:"#374151",marginBottom:8}}>📊 Relação de horas</div>
-                            <table style={{borderCollapse:"collapse",fontSize:11,width:"100%"}}>
-                              <thead>
-                                <tr style={{background:"#1e3a5f",color:"#fff"}}>
-                                  <th style={{padding:"5px 10px",textAlign:"left"}}>Policial</th>
-                                  <th style={{padding:"5px 10px",textAlign:"center"}}>{ex.tipo}</th>
-                                  <th style={{padding:"5px 10px",textAlign:"center"}}>Dias</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {[...pids].sort((a,b)=>rankSort(getO(a)||{},getO(b)||{})).map((pid,i)=>{
-                                  const o=getO(pid);
-                                  const diasPol=(ex.dias||[]).filter(d=>(d.membros||[]).some(m=>m.policialId===pid));
-                                  const totalH=diasPol.reduce((a,d)=>a+(d.horas||0),0);
-                                  return (
-                                    <tr key={pid} style={{background:i%2===0?"#fff":"#f9fafb"}}>
-                                      <td style={{padding:"4px 10px"}}>{o?o.grau+" "+o.nome:"?"}</td>
-                                      <td style={{padding:"4px 10px",textAlign:"center",fontWeight:700}}>{totalH.toFixed(1)}h</td>
-                                      <td style={{padding:"4px 10px",textAlign:"center",color:"#6b7280"}}>{diasPol.map(d=>d.dia).join(", ")}</td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Resumo geral do mês (todas as extras) */}
-          {(()=>{
-            const allPids=new Set(extrasAtual.flatMap(e=>(e.dias||[]).flatMap(d=>(d.membros||[]).map(m=>m.policialId))));
-            if(allPids.size===0) return null;
-            return (
-              <div style={{marginTop:16,border:"1px solid #e5e7eb",borderRadius:10,overflow:"hidden"}}>
-                <div style={{background:"#f0f4ff",padding:"10px 14px",fontWeight:600,fontSize:13,color:"#1e3a5f"}}>
-                  📊 Resumo geral de extras — {ESC_MESES[mes-1]}/{ano}
-                </div>
-                <table style={{borderCollapse:"collapse",fontSize:11,width:"100%"}}>
-                  <thead>
-                    <tr style={{background:"#1e3a5f",color:"#fff"}}>
-                      <th style={{padding:"6px 10px",textAlign:"left"}}>Policial</th>
-                      <th style={{padding:"6px 10px",textAlign:"center"}}>HE (h)</th>
-                      <th style={{padding:"6px 10px",textAlign:"center"}}>VD (h)</th>
-                      <th style={{padding:"6px 10px",textAlign:"center"}}>Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...allPids].sort((a,b)=>rankSort(getO(a)||{},getO(b)||{})).map((pid,i)=>{
-                      const o=getO(pid);
-                      let he=0,vd=0;
-                      extrasAtual.forEach(ex=>{
-                        (ex.dias||[]).forEach(d=>{
-                          if((d.membros||[]).some(m=>m.policialId===pid)){
-                            if(ex.tipo==="HE") he+=d.horas||0; else vd+=d.horas||0;
-                          }
-                        });
-                      });
-                      return (
-                        <tr key={pid} style={{background:i%2===0?"#fff":"#f9fafb"}}>
-                          <td style={{padding:"5px 10px"}}>{o?o.grau+" "+o.nome:"?"}</td>
-                          <td style={{padding:"5px 10px",textAlign:"center",color:"#1d4ed8",fontWeight:he?700:400}}>{he?he.toFixed(1)+"h":"—"}</td>
-                          <td style={{padding:"5px 10px",textAlign:"center",color:"#059669",fontWeight:vd?700:400}}>{vd?vd.toFixed(1)+"h":"—"}</td>
-                          <td style={{padding:"5px 10px",textAlign:"center",fontWeight:700}}>{(he+vd).toFixed(1)}h</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            );
-          })()}
-        </div>
-      )}
-    </div>
-  );
-}
-
-
-// ──────────────────────────────────────────────
 // MÓDULO EXPORTAR EXCEL
 // ──────────────────────────────────────────────
 function ModExportar({ officers }) {
@@ -5106,7 +4532,6 @@ export default function App() {
     });
     return initVants;
   });
-  // NOTE: escalas state is inside ModEscalas (local useSupabaseState)
   const [promocoes, setPromocoes] = useSupabaseState("sirh_promocoes_v2", ()=>{
     const raw = [{"oficialId":1,"posto":"MAJ PM","data":"2023-05-26","bgo":"BGO Nº 43"},{"oficialId":2,"posto":"MAJ PM","data":"2025-09-09","bgo":"BGO Nº 1"},{"oficialId":3,"posto":"CAP PM","data":"2020-02-04","bgo":"BGO Nº 1"},{"oficialId":4,"posto":"CAP PM","data":"2026-02-04","bgo":"BGO Nº 65"},{"oficialId":5,"posto":"CAP PM","data":"2025-09-09","bgo":"BGO Nº 40"},{"oficialId":6,"posto":"CAP PM","data":"2025-06-06","bgo":"BGO Nº 32"},{"oficialId":7,"posto":"CAP PM","data":"2022-06-30","bgo":"BGO Nº 1"},{"oficialId":8,"posto":"1º TEN PM","data":"2025-03-14","bgo":"BGO Nº 96"},{"oficialId":9,"posto":"1º TEN PM","data":"2020-05-09","bgo":"BGO Nº 3"},{"oficialId":10,"posto":"1º TEN PM","data":"2025-03-14","bgo":"BGO Nº 30"},{"oficialId":11,"posto":"ASP PM","data":"2025-12-18","bgo":"BGO Nº 1"},{"oficialId":12,"posto":"ASP PM","data":"2013-11-29","bgo":"BGO Nº 61"},{"oficialId":13,"posto":"ST PM","data":"2016-12-23","bgo":"BGO Nº 99"},{"oficialId":14,"posto":"ST PM","data":"2024-08-22","bgo":"BGO Nº 160"},{"oficialId":15,"posto":"ST PM","data":"2025-12-18","bgo":"BGO Nº 95"},{"oficialId":16,"posto":"ST PM","data":"2025-02-14","bgo":"BGO Nº 128"},{"oficialId":17,"posto":"ST PM","data":"2025-02-14","bgo":"BGO Nº 129"},{"oficialId":18,"posto":"ST PM","data":"2024-08-22","bgo":"BGO Nº 114"},{"oficialId":19,"posto":"ST PM","data":"2025-12-18","bgo":"BGO Nº 25"},{"oficialId":20,"posto":"ST PM","data":"2025-12-18","bgo":"BGO Nº 276"},{"oficialId":21,"posto":"ST PM","data":"2025-02-14","bgo":"BGO Nº 152"},{"oficialId":22,"posto":"1º SGT PM","data":"2025-01-14","bgo":"BGO Nº 61"},{"oficialId":23,"posto":"1º SGT PM","data":"2025-09-23","bgo":"BGO Nº 10"},{"oficialId":24,"posto":"1º SGT PM","data":"2025-11-25","bgo":"BGO Nº 689"},{"oficialId":25,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 167"},{"oficialId":27,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 538"},{"oficialId":28,"posto":"1º SGT PM","data":"2025-11-25","bgo":"BGO Nº 768"},{"oficialId":29,"posto":"1º SGT PM","data":"2025-09-23","bgo":"BGO Nº 33"},{"oficialId":30,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 679"},{"oficialId":31,"posto":"1º SGT PM","data":"2021-05-07","bgo":"BGO Nº 87"},{"oficialId":32,"posto":"1º SGT PM","data":"2025-11-25","bgo":"BGO Nº 694"},{"oficialId":33,"posto":"1º SGT PM","data":"2021-04-20","bgo":"BGO Nº 110"},{"oficialId":34,"posto":"1º SGT PM","data":"2024-09-25","bgo":"BGO Nº 207"},{"oficialId":35,"posto":"1º SGT PM","data":"2025-11-25","bgo":"BGO Nº 330"},{"oficialId":36,"posto":"1º SGT PM","data":"2025-11-25","bgo":"BGO Nº 21"},{"oficialId":37,"posto":"1º SGT PM","data":"44608","bgo":"BGO Nº 3"},{"oficialId":38,"posto":"1º SGT PM","data":"2023-09-29","bgo":"BGO Nº 440"},{"oficialId":39,"posto":"1º SGT PM","data":"2025-11-25","bgo":"BGO Nº 178"},{"oficialId":40,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 278"},{"oficialId":41,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 511"},{"oficialId":42,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 56"},{"oficialId":43,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 366"},{"oficialId":44,"posto":"1º SGT PM","data":"2025-01-14","bgo":"BGO Nº 222"},{"oficialId":45,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 138"},{"oficialId":46,"posto":"1º SGT PM","data":"2021-10-14","bgo":"BGO Nº 815"},{"oficialId":47,"posto":"1º SGT PM","data":"2025-11-25","bgo":"BGO Nº 52"},{"oficialId":48,"posto":"1º SGT PM","data":"2021-05-06","bgo":"BGO Nº 167"},{"oficialId":49,"posto":"1º SGT PM","data":"2022-12-15","bgo":"BGO Nº 236"},{"oficialId":50,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 400"},{"oficialId":51,"posto":"1º SGT PM","data":"2023-11-29","bgo":"BGO Nº 165"},{"oficialId":52,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 548"},{"oficialId":53,"posto":"1º SGT PM","data":"2021-05-06","bgo":"BGO Nº 87"},{"oficialId":54,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 813"},{"oficialId":55,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 718"},{"oficialId":58,"posto":"AL SGT PM","data":"2025-10-14","bgo":"BGO Nº 812"},{"oficialId":59,"posto":"CB PM","data":"2025-05-09","bgo":"BGO Nº 46"},{"oficialId":60,"posto":"CB PM","data":"2024-10-10","bgo":"BGO Nº 201"},{"oficialId":61,"posto":"CB PM","data":"2025-05-09","bgo":"BGO Nº 95"},{"oficialId":62,"posto":"CB PM","data":"2023-07-28","bgo":"BGO Nº 69"},{"oficialId":64,"posto":"CB PM","data":"2024-11-08","bgo":"BGO Nº 122"},{"oficialId":65,"posto":"CB PM","data":"2025-09-26","bgo":"BGO Nº 343"},{"oficialId":66,"posto":"CB PM","data":"2023-09-22","bgo":"BGO Nº 22"},{"oficialId":67,"posto":"CB PM","data":"2022-07-11","bgo":"BGO Nº 51"},{"oficialId":68,"posto":"CB PM","data":"2025-05-09","bgo":"BGO Nº 98"},{"oficialId":69,"posto":"CB PM","data":"2024-05-15","bgo":"BGO Nº 16"},{"oficialId":70,"posto":"CB PM","data":"2022-09-23","bgo":"BGO Nº 166"},{"oficialId":71,"posto":"CB PM","data":"2025-09-26","bgo":"BGO Nº 172"},{"oficialId":72,"posto":"CB PM","data":"2023-09-22","bgo":"BGO Nº 196"},{"oficialId":73,"posto":"CB PM","data":"2023-07-28","bgo":"BGO Nº 178"},{"oficialId":74,"posto":"CB PM","data":"2022-08-04","bgo":"BGO Nº 47"},{"oficialId":75,"posto":"CB PM","data":"2022-09-23","bgo":"BGO Nº 174"},{"oficialId":76,"posto":"CB PM","data":"2024-11-08","bgo":"BGO Nº 131"},{"oficialId":77,"posto":"CB PM","data":"2025-05-09","bgo":"BGO Nº 104"},{"oficialId":78,"posto":"CB PM","data":"2023-09-22","bgo":"BGO Nº 167"},{"oficialId":79,"posto":"CB PM","data":"2025-09-26","bgo":"BGO Nº 256"},{"oficialId":80,"posto":"CB PM","data":"2024-08-01","bgo":"BGO Nº 17"},{"oficialId":81,"posto":"CB PM","data":"2023-07-28","bgo":"BGO Nº 210"},{"oficialId":82,"posto":"CB PM","data":"2023-04-28","bgo":"BGO Nº 11"},{"oficialId":83,"posto":"CB PM","data":"2025-09-16","bgo":"BGO Nº 136"},{"oficialId":84,"posto":"CB PM","data":"2022-09-23","bgo":"BGO Nº 231"},{"oficialId":85,"posto":"CB PM","data":"2025-09-16","bgo":"BGO Nº 55"},{"oficialId":86,"posto":"CB PM","data":"2022-07-11","bgo":"BGO Nº 18"},{"oficialId":87,"posto":"CB PM","data":"2022-04-18","bgo":"BGO Nº 76"},{"oficialId":88,"posto":"CB PM","data":"2023-12-21","bgo":"BGO Nº 152"},{"oficialId":89,"posto":"CB PM","data":"2024-07-25","bgo":"BGO Nº 130"},{"oficialId":90,"posto":"CB PM","data":"2025-09-26","bgo":"BGO Nº 315"},{"oficialId":91,"posto":"CB PM","data":"2025-09-26","bgo":"BGO Nº 218"},{"oficialId":92,"posto":"CB PM","data":"2023-12-21","bgo":"BGO Nº 138"},{"oficialId":93,"posto":"CB PM","data":"2025-05-09","bgo":"BGO Nº 67"},{"oficialId":94,"posto":"CB PM","data":"2025-07-18","bgo":"BGO Nº 170"},{"oficialId":95,"posto":"CB PM","data":"2023-09-22","bgo":"BGO Nº 409"},{"oficialId":96,"posto":"CB PM","data":"2024-11-08","bgo":"BGO Nº 103"},{"oficialId":97,"posto":"AL CB PM","data":"2010-09-16","bgo":"BGO Nº 544"},{"oficialId":98,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 1067"},{"oficialId":99,"posto":"Sd 1ª CL PM","data":"2017-01-27","bgo":"BGO Nº 4"},{"oficialId":100,"posto":"Sd 1ª CL PM","data":"2016-02-19","bgo":"BGO Nº 373"},{"oficialId":101,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 1082"},{"oficialId":102,"posto":"Sd 1ª CL PM","data":"2025-12-05","bgo":"BGO Nº 768"},{"oficialId":103,"posto":"Sd 1ª CL PM","data":"2025-12-05","bgo":"BGO Nº 812"},{"oficialId":104,"posto":"Sd 1ª CL PM","data":"2024-12-20","bgo":"BGO Nº 702"},{"oficialId":105,"posto":"Sd 1ª CL PM","data":"2023-03-31","bgo":"BGO Nº 405"},{"oficialId":106,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 1496"},{"oficialId":107,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 235"},{"oficialId":108,"posto":"Sd 1ª CL PM","data":"2025-12-05","bgo":"BGO Nº 818"},{"oficialId":109,"posto":"Sd 1ª CL PM","data":"2023-07-21","bgo":"BGO Nº 5"},{"oficialId":110,"posto":"Sd 1ª CL PM","data":"2019-05-31","bgo":"BGO Nº 64"},{"oficialId":111,"posto":"Sd 1ª CL PM","data":"2022-04-29","bgo":"BGO Nº 362"},{"oficialId":112,"posto":"Sd 1ª CL PM","data":"2016-04-01","bgo":"BGO Nº 815"},{"oficialId":113,"posto":"Sd 1ª CL PM","data":"2016-04-01","bgo":"BGO Nº 612"},{"oficialId":114,"posto":"Sd 1ª CL PM","data":"2016-02-19","bgo":"BGO Nº 196"},{"oficialId":115,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 1902"},{"oficialId":116,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 31"},{"oficialId":117,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 152"},{"oficialId":118,"posto":"Sd 1ª CL PM","data":"2019-05-31","bgo":"BGO Nº 221"},{"oficialId":119,"posto":"Sd 1ª CL PM","data":"2024-12-20","bgo":"BGO Nº 758"},{"oficialId":120,"posto":"Sd 1ª CL PM","data":"2023-03-31","bgo":"BGO Nº 965"},{"oficialId":121,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 319"},{"oficialId":122,"posto":"Sd 1ª CL PM","data":"2024-12-20","bgo":"BGO Nº 1144"},{"oficialId":123,"posto":"Sd 1ª CL PM","data":"2025-12-05","bgo":"BGO Nº 1054"},{"oficialId":124,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 174"},{"oficialId":125,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 188"},{"oficialId":126,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 687"},{"oficialId":127,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 231"},{"oficialId":128,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 550"},{"oficialId":129,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 1445"},{"oficialId":130,"posto":"Sd 1ª CL PM","data":"2021-07-20","bgo":"BGO Nº 3"},{"oficialId":131,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 953"},{"oficialId":132,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 16"},{"oficialId":133,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 1951"},{"oficialId":134,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 297"},{"oficialId":135,"posto":"Sd 1ª CL PM","data":"2022-04-29","bgo":"BGO Nº 807"},{"oficialId":136,"posto":"Sd 1ª CL PM","data":"2024-12-20","bgo":"BGO Nº 957"},{"oficialId":137,"posto":"Sd 1ª CL PM","data":"2019-05-31","bgo":"BGO Nº 69"},{"oficialId":138,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 419"},{"oficialId":139,"posto":"Sd 1ª CL PM","data":"2016-04-01","bgo":"BGO Nº 592"},{"oficialId":140,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 569"},{"oficialId":141,"posto":"Sd 1ª CL PM","data":"2016-02-19","bgo":"BGO Nº 312"},{"oficialId":142,"posto":"Sd 1ª CL PM","data":"2025-12-05","bgo":"BGO Nº 877"},{"oficialId":143,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 156"},{"oficialId":144,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 367"},{"oficialId":145,"posto":"Sd 1ª CL PM","data":"2025-12-05","bgo":"BGO Nº 886"},{"oficialId":146,"posto":"Sd 1ª CL PM","data":"2016-04-01","bgo":"BGO Nº 885"},{"oficialId":147,"posto":"Sd 1ª CL PM","data":"2016-04-01","bgo":"BGO Nº 178"},{"oficialId":148,"posto":"Sd 1ª CL PM","data":"2016-02-19","bgo":"BGO Nº 162"},{"oficialId":149,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 1441"},{"oficialId":150,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 209"},{"oficialId":151,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 818"},{"oficialId":152,"posto":"Sd 1ª CL PM","data":"2010-09-16","bgo":"BGO Nº 926"},{"oficialId":153,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 332"},{"oficialId":154,"posto":"Sd 1ª CL PM","data":"2025-12-05","bgo":"BGO Nº 106"},{"oficialId":155,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 1041"},{"oficialId":156,"posto":"Sd 1ª CL PM","data":"2016-04-01","bgo":"BGO Nº 641"},{"oficialId":157,"posto":"Sd 1ª CL PM","data":"2020-04-01","bgo":"BGO Nº 11"},{"oficialId":158,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 69"},{"oficialId":159,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 295"},{"oficialId":160,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 57"},{"oficialId":161,"posto":"Sd 1ª CL PM","data":"2015-05-29","bgo":"BGO Nº 23"},{"oficialId":162,"posto":"Sd 1ª CL PM","data":"2024-12-20","bgo":"BGO Nº 666"},{"oficialId":163,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 1900"},{"oficialId":164,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 105"},{"oficialId":165,"posto":"Sd 1ª CL PM","data":"2022-04-29","bgo":"BGO Nº 808"},{"oficialId":166,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 27"},{"oficialId":167,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 109"},{"oficialId":169,"posto":"ST PM","data":"2025-12-18","bgo":"BGO Nº 158"},{"oficialId":170,"posto":"1º SGT PM","data":"2023-09-20","bgo":"BGO Nº 216"},{"oficialId":171,"posto":"1º SGT PM","data":"2021-12-09","bgo":"BGO Nº 121"},{"oficialId":172,"posto":"1º SGT PM","data":"2024-09-25","bgo":"BGO Nº 269"},{"oficialId":173,"posto":"1º SGT PM","data":"2024-01-01","bgo":"BGO Nº 241"},{"oficialId":174,"posto":"1º SGT PM","data":"2025-10-14","bgo":"BGO Nº 734"},{"oficialId":175,"posto":"CB PM","data":"2023-12-21","bgo":"BGO Nº 49"},{"oficialId":176,"posto":"CB PM","data":"2022-07-29","bgo":"BGO Nº 231"},{"oficialId":178,"posto":"CB PM","data":"2023-09-22","bgo":"BGO Nº 356"},{"oficialId":179,"posto":"CB PM","data":"2022-07-29","bgo":"BGO Nº 186"},{"oficialId":180,"posto":"Sd 1ª CL PM","data":"2016-02-19","bgo":"BGO Nº 173"},{"oficialId":181,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 415"},{"oficialId":182,"posto":"Sd 1ª CL PM","data":"2017-01-27","bgo":"BGO Nº 66"},{"oficialId":183,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 212"},{"oficialId":184,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 708"},{"oficialId":185,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 395"},{"oficialId":186,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 938"},{"oficialId":187,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 524"},{"oficialId":188,"posto":"Sd 1ª CL PM","data":"2017-01-27","bgo":"BGO Nº 32"},{"oficialId":189,"posto":"Sd 1ª CL PM","data":"2014-05-19","bgo":"BGO Nº 3"},{"oficialId":190,"posto":"Sd 1ª CL PM","data":"2017-07-06","bgo":"BGO Nº 234"},{"oficialId":191,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 155"},{"oficialId":192,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 248"},{"oficialId":193,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 644"},{"oficialId":194,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 548"},{"oficialId":195,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 443"},{"oficialId":196,"posto":"Sd 1ª CL PM","data":"2025-12-05","bgo":"BGO Nº 674"},{"oficialId":197,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 360"},{"oficialId":198,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 222"},{"oficialId":199,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 178"},{"oficialId":200,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 290"},{"oficialId":201,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 228"},{"oficialId":202,"posto":"Sd 1ª CL PM","data":"2019-01-25","bgo":"BGO Nº 1108"},{"oficialId":203,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 144"},{"oficialId":204,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 32"},{"oficialId":205,"posto":"Sd 1ª CL PM","data":"2014-09-19","bgo":"BGO Nº 111"},{"oficialId":206,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 143"},{"oficialId":207,"posto":"Sd 1ª CL PM","data":"2012-04-25","bgo":"BGO Nº 227"}];
     return raw.map((p,i)=>({...p, id:i+1}));
@@ -5141,7 +4566,6 @@ export default function App() {
     {id:"vantagens",    label:"Vantagens",    icon:"⭐", show:true},
     {id:"corregedoria", label:"Corregedoria", icon:"⚖️", show:true},
     {id:"relatorios",   label:"Relatórios",   icon:"🖨️", show:false},
-    {id:"escalas",      label:"Escalas",      icon:"📋", show:perm.sso},
     {id:"exportar",     label:"Exportar",     icon:"📊", show:perm.admin||perm.editarTudo},
     {id:"admin",        label:"Admin",        icon:"⚙️", show:perm.admin},
   ].filter(n=>n.show);
@@ -5189,9 +4613,8 @@ export default function App() {
         {page==="saude" && <ModSaude officers={officers} afastamentos={afastamentos} setAfastamentos={setAfastamentos} setOfficers={setOfficers} loggedUser={loggedUser}/>}
         {page==="cursos" && <ModCursos officers={officers} cursos={cursos} setCursos={setCursos} loggedUser={loggedUser} setOfficers={setOfficers}/>}
         {page==="vantagens" && <ModVantagens officers={officers} vantagens={vantagens} setVantagens={setVantagens} loggedUser={loggedUser}/>}
-        {page==="corregedoria" && <ModCorregedoria officers={officers} corregedoria={corregedoria} setCorregedoria={setCorregedoria} perm={perm} loggedUser={loggedUser}/>}
+        {page==="corregedoria" && <ModCorregedoria officers={officers} corregedoria={corregedoria} setCorregedoria={setCorregedoria} perm={perm} loggedUser={loggedUser} promocoes={promocoes}/>}
         {page==="relatorios" && <ModRelatorios officers={officers} corregedoria={corregedoria} cursos={cursos} afastamentos={afastamentos} ferias={ferias} loggedUser={loggedUser}/>}
-        {page==="escalas" && perm.sso && <ModEscalas officers={officers} afastamentos={afastamentos} loggedUser={loggedUser}/>}
         {page==="exportar" && (perm.admin||perm.editarTudo) && <ModExportar officers={officers}/>}
         {page==="admin" && perm.admin && <ModAdmin users={users} setUsers={setUsers} officers={officers}/>}
         {page==="admin" && !perm.admin && <div style={{textAlign:"center",padding:40,color:"#9ca3af"}}>Acesso restrito.</div>}
